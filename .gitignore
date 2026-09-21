@@ -1,0 +1,31 @@
+# ==========================================
+# Frontend (React / Node / Vite)
+# ==========================================
+fe/node_modules/
+fe/dist/
+fe/build/
+fe/.env.local
+fe/.env.development.local
+fe/.env.test.local
+fe/.env.production.local
+fe/*.log
+
+# ==========================================
+# Backend (Spring Boot / Maven / Gradle)
+# ==========================================
+be/target/
+be/build/
+be/.gradle/
+be/.idea/
+be/*.iml
+be/.classpath
+be/.project
+be/.settings/
+be/bin/
+
+# ==========================================
+# OS & IDE
+# ==========================================
+.DS_Store
+.vscode/
+*.log
