@@ -15,8 +15,13 @@ public record EduscribProperties(String timezone, String appUrl, Security securi
     public record Security(String jwtSecret, int accessTokenMinutes, int refreshTokenDays) {
     }
 
-    /** forcePasswordChange: the admin must change the initial password at first login (disabled only in dev). */
-    public record Admin(String email, String initialPassword, Boolean forcePasswordChange) {
+    /**
+     * forcePasswordChange: the admin must change the initial password at first login (disabled only in dev).
+     * requireTwoFactor: the admin must enable 2FA before using the admin area (null = required; off only in dev/test).
+     * resetPassword: out-of-app recovery — when set, the admin password is reset to it on startup (ADMIN_RESET_PASSWORD).
+     */
+    public record Admin(String email, String initialPassword, Boolean forcePasswordChange, Boolean requireTwoFactor,
+                        String resetPassword) {
     }
 
     public record Schedule(int generationWeeksAhead) {

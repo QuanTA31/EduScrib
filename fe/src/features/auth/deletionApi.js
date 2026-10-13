@@ -8,7 +8,14 @@ export const useMyDeletionRequests = () =>
 /** Mutation that refreshes the user's requests afterwards. */
 function useDeletionMutation(fn) {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: fn, onSuccess: () => queryClient.invalidateQueries({ queryKey: ['account', 'deletion-requests'] }) })
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['account', 'deletion-requests'] })
+      // Filing a request adds an acknowledgement notification for the sender
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
+    },
+  })
 }
 
 export const useRequestDeletion = () =>

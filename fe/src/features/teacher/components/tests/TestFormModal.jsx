@@ -13,7 +13,7 @@ function TestForm({ test, onClose }) {
   const save = useSaveTest()
   const [classIds, setClassIds] = useState(() => testClassIds(test))
   const toggleClass = (id) => setClassIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-  const { register, handleSubmit, formState } = useForm({ defaultValues: testDefaults(test) })
+  const { register, handleSubmit, formState, watch } = useForm({ defaultValues: testDefaults(test) })
 
   const onSubmit = (v) =>
     save.mutate(
@@ -42,7 +42,7 @@ function TestForm({ test, onClose }) {
       }
     >
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        <TestSettingsFields register={register} errors={formState.errors} classIds={classIds} onToggleClass={toggleClass} />
+        <TestSettingsFields register={register} watch={watch}errors={formState.errors} classIds={classIds} onToggleClass={toggleClass} />
       </form>
     </Modal>
   )

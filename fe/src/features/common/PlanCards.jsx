@@ -38,6 +38,12 @@ export default function PlanCards() {
 
   return (
     <>
+      <Reveal>
+        <p className="mx-auto mb-6 max-w-3xl text-center text-sm text-ink-muted">
+          <span className="font-semibold text-ink">Mọi gói đều có:</span> lớp học & lịch dạy, điểm danh, bài kiểm tra chấm tự động, phiếu học phí kèm
+          VietQR, cổng học viên cho phụ huynh.
+        </p>
+      </Reveal>
       <RevealGroup
         className={`grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 ${plans.data.length > 3 ? 'xl:grid-cols-4' : 'lg:grid-cols-3'}`}
       >
@@ -56,7 +62,7 @@ export default function PlanCards() {
             <RevealItem key={p.planCode} className="relative">
               {highlighted && (
                 <span className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-[11px] font-bold tracking-[0.06em] text-white uppercase">
-                  Phổ biến nhất
+                  Đề xuất
                 </span>
               )}
               <article

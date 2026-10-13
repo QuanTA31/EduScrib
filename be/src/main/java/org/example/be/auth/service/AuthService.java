@@ -24,6 +24,7 @@ import org.example.be.exception.ApiException;
 import org.example.be.auth.security.JwtService;
 import org.example.be.util.SecureTokens;
 import org.example.be.util.Slugs;
+import org.example.be.service.audit.AuditLogService;
 import org.example.be.service.subscription.SubscriptionService;
 import org.example.be.entity.user.Student;
 import org.example.be.entity.user.TeacherProfile;
@@ -63,6 +64,7 @@ public class AuthService {
     private final UserTwoFactorSettingsRepository twoFactorRepository;
     private final UserExternalIdentityRepository externalIdentityRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditLogService auditLogService;
 
     /** Registers a teacher (unique email, password policy), creates the teacher profile and starts a session. */
     @Transactional
@@ -127,22 +129,21 @@ public class AuthService {
 
     /**
      * Password login by email or username: honours temporary lockout and locked/disabled accounts, accepts a
-     * teacher-issued temporary password, locks for a while after too many failures (never the admin), and returns a 2FA
-     * challenge when enabled.
+     * teacher-issued temporary password, locks for a while after too many failures (admin included), and returns a 2FA
+     * challenge when enabled. A right password followed by a 2FA step does not clear the failure counter, so wrong
+     * authenticator codes keep counting across re-logins.
      */
     @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthResult login(LoginRequest request, String userAgent) {
         String identifier = request.identifier().trim().toLowerCase(Locale.ROOT);
+        // Row lock: parallel wrong attempts must not read the same failed_login_count and overwrite each other
         Optional<User> found = identifier.contains("@")
-                ? userRepository.findByEmailAndDeletedAtIsNull(identifier)
-                : userRepository.findByUsername(identifier);
+                ? userRepository.findLockedByEmailAndDeletedAtIsNull(identifier)
+                : userRepository.findLockedByUsername(identifier);
         User user = found.filter(u -> u.getDeletedAt() == null).orElseThrow(() -> new BadCredentialsException(INVALID_LOGIN));
 
         Instant now = Instant.now();
-        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now)) {
-            throw new ApiException(HttpStatus.LOCKED, "Tài khoản tạm khoá do nhập sai nhiều lần, vui lòng thử lại sau "
-                    + LOCK_MINUTES + " phút");
-        }
+        requireNotTemporarilyLocked(user, now);
         if (user.getAccountStatus() == AccountStatus.LOCKED || user.getAccountStatus() == AccountStatus.DISABLED) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Tài khoản đã bị khoá, vui lòng liên hệ quản trị viên");
         }
@@ -150,15 +151,9 @@ public class AuthService {
         boolean passwordMatches = user.getPasswordHash() != null
                 && passwordEncoder.matches(request.password(), user.getPasswordHash());
         if (!passwordMatches && !consumeTemporaryPassword(user, request.password(), now)) {
-            user.setFailedLoginCount(user.getFailedLoginCount() + 1);
-            if (user.getFailedLoginCount() >= MAX_FAILED_LOGINS && user.getRole() != UserRole.ADMIN) {
-                user.setLockedUntil(now.plus(LOCK_MINUTES, ChronoUnit.MINUTES));
-                user.setFailedLoginCount(0);
-            }
+            registerFailedAttempt(user, now);
             throw new BadCredentialsException(INVALID_LOGIN);
         }
-        user.setFailedLoginCount(0);
-        user.setLockedUntil(null);
         if (twoFactorRepository.isEnabled(user.getId())) {
             // Password is right; the session starts only after the authenticator code (TwoFactorService).
             return new AuthResult(AuthResponse.twoFactor(jwtService.createTwoFactorChallenge(user.getId())), null);
@@ -166,13 +161,49 @@ public class AuthService {
         return signIn(user, userAgent);
     }
 
-    /** Starts a session for a verified user (password, Google or 2FA step done). */
+    /**
+     * Rejects a user still inside a temporary lockout window with 423 (shared by the password and 2FA steps).
+     *
+     * @throws ApiException 423 LOCKED while {@code lockedUntil} is in the future
+     */
+    public void requireNotTemporarilyLocked(User user, Instant now) {
+        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now)) {
+            throw new ApiException(HttpStatus.LOCKED, "Tài khoản tạm khoá do nhập sai nhiều lần, vui lòng thử lại sau "
+                    + LOCK_MINUTES + " phút");
+        }
+    }
+
+    /**
+     * Counts one failed password or 2FA attempt; the fifth in a row locks the account (admin included) for
+     * {@value #LOCK_MINUTES} minutes and restarts the count. The caller's transaction must not roll back on its error,
+     * and must have loaded the user with a row lock ({@code UserRepository.findLocked...}) so concurrent attempts count.
+     */
+    public void registerFailedAttempt(User user, Instant now) {
+        user.setFailedLoginCount(user.getFailedLoginCount() + 1);
+        if (user.getFailedLoginCount() >= MAX_FAILED_LOGINS) {
+            user.setLockedUntil(now.plus(LOCK_MINUTES, ChronoUnit.MINUTES));
+            user.setFailedLoginCount(0);
+        }
+    }
+
+    /** True when this user must use 2FA: the admin, unless {@code eduscrib.admin.require-two-factor} is false. */
+    public boolean twoFactorMandatory(User user) {
+        EduscribProperties.Admin admin = properties.admin();
+        return user.getRole() == UserRole.ADMIN && (admin == null || !Boolean.FALSE.equals(admin.requireTwoFactor()));
+    }
+
+    /**
+     * Starts a session for a fully verified user (password without 2FA, Google, or the 2FA step) and clears the
+     * failed-attempt counter and lockout.
+     */
     @Transactional
     public AuthResult signIn(User user, String userAgent) {
         if (user.getAccountStatus() == AccountStatus.LOCKED || user.getAccountStatus() == AccountStatus.DISABLED) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Tài khoản đã bị khoá, vui lòng liên hệ quản trị viên");
         }
         Instant now = Instant.now();
+        user.setFailedLoginCount(0);
+        user.setLockedUntil(null);
         user.setLastLoginAt(now);
         user.setLastActivityAt(now);
         eventPublisher.publishEvent(new UserSignedInEvent(user.getId()));
@@ -269,6 +300,9 @@ public class AuthService {
         PasswordPolicy.validate(request.newPassword());
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         user.setMustChangePassword(false);
+        if (user.getRole() == UserRole.ADMIN) {
+            auditLogService.record(userId, null, "PASSWORD_CHANGED", "users", userId, null, java.util.Map.of());
+        }
     }
 
     /** Current account info. */
@@ -280,7 +314,7 @@ public class AuthService {
 
     /**
      * Stores a new hashed refresh token (new or existing family) and builds the signed-in response with a fresh access
-     * token.
+     * token carrying the pwd/tfa restriction claims when the password must change or the admin must set up 2FA.
      */
     private AuthResult issueTokens(User user, String userAgent, UUID familyId) {
         String rawRefresh = SecureTokens.randomUrlToken();
@@ -293,11 +327,13 @@ public class AuthService {
         refreshToken.setExpiresAt(Instant.now().plus(properties.security().refreshTokenDays(), ChronoUnit.DAYS));
         refreshTokenRepository.save(refreshToken);
 
-        String accessToken = jwtService.createAccessToken(user.getId(), user.getRole());
+        // Restriction claims are rebuilt from the DB on every issue/refresh, so a refresh after the fix lifts them.
+        String accessToken = jwtService.createAccessToken(user.getId(), user.getRole(), user.isMustChangePassword(),
+                twoFactorMandatory(user) && !twoFactorRepository.isEnabled(user.getId()));
         return new AuthResult(AuthResponse.signedIn(accessToken, jwtService.accessTokenSeconds(), toMe(user)), rawRefresh);
     }
 
-    /** Builds the account DTO: display name per role, teacher slug, onboarding/2FA/Google flags. */
+    /** Builds the account DTO: display name per role, teacher slug, onboarding/2FA (enabled, mandatory)/Google flags. */
     public MeResponse toMe(User user) {
         String displayName;
         String slug = null;
@@ -315,7 +351,8 @@ public class AuthService {
                 user.isMustChangePassword(), slug,
                 user.getRole() == UserRole.STUDENT && user.getAccountStatus() == AccountStatus.PENDING_ONBOARDING,
                 twoFactorRepository.isEnabled(user.getId()),
-                externalIdentityRepository.existsByUserIdAndProvider(user.getId(), "GOOGLE"));
+                externalIdentityRepository.existsByUserIdAndProvider(user.getId(), "GOOGLE"),
+                twoFactorMandatory(user));
     }
 
     /** Unique public slug derived from a Vietnamese name, adding -2, -3... when taken. */

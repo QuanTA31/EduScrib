@@ -45,7 +45,11 @@ export function useSubmitFeedback() {
 }
 
 export function usePublicTeacher(slug) {
-  return useQuery({ queryKey: ['public', 'teacher', slug], queryFn: () => get(`/public/teachers/${slug}`) })
+  return useQuery({
+    queryKey: ['public', 'teacher', slug],
+    queryFn: () => get(`/public/teachers/${slug}`),
+    retry: (count, error) => error?.response?.status !== 404 && count < 1,
+  })
 }
 
 export function useSubmitLead(slug) {

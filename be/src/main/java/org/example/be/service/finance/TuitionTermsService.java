@@ -3,6 +3,8 @@ package org.example.be.service.finance;
 import lombok.RequiredArgsConstructor;
 import org.example.be.config.EduscribProperties;
 import org.example.be.entity.finance.ClassTuitionPolicy;
+import org.example.be.entity.finance.FeeModel;
+import org.example.be.exception.ApiException;
 import org.example.be.repository.finance.ClassTuitionPolicyRepository;
 import org.example.be.repository.finance.EnrollmentTuitionOverrideRepository;
 import org.springframework.stereotype.Service;
@@ -38,5 +40,20 @@ public class TuitionTermsService {
     @Transactional(readOnly = true)
     public Optional<TuitionTerms> currentTerms(Long classId, Long enrollmentId) {
         return termsAt(classId, enrollmentId, LocalDate.now(properties.zoneId()));
+    }
+
+    /**
+     * Rejects a "free sessions" discount (400) unless the class policy in effect on {@code validFrom} bills per
+     * session: monthly and package classes have no per-session price to give away. Classes without a policy pass.
+     */
+    @Transactional(readOnly = true)
+    public void requireFreeSessionsAllowed(Long classId, LocalDate validFrom) {
+        FeeModel model = policyAt(classId, validFrom).map(ClassTuitionPolicy::getFeeModel).orElse(null);
+        if (model == FeeModel.MONTHLY) {
+            throw ApiException.badRequest("Lớp học phí theo tháng: hãy dùng giảm theo % hoặc số tiền");
+        }
+        if (model == FeeModel.PREPAID_PACKAGE) {
+            throw ApiException.badRequest("Lớp học phí theo gói: dùng \"Thêm/bớt buổi\" để tặng buổi");
+        }
     }
 }

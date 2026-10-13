@@ -9,7 +9,7 @@ export const testDefaults = (test) => ({
   closesAt: toLocalInput(test?.summary.closesAt),
   requiresLogin: test?.summary.requiresLogin ?? false,
   maxAttemptsPerTaker: test?.maxAttemptsPerTaker ?? 1,
-  resultVisibility: test?.resultVisibility ?? 'SCORE_AND_ANSWERS',
+  resultVisibility: test?.resultVisibility ?? 'AFTER_CLOSE',
   shuffleQuestions: test?.shuffleQuestions ?? false,
   shuffleChoices: test?.shuffleChoices ?? false,
   scorePolicy: test?.scorePolicy ?? 'HIGHEST',

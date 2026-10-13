@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
-import { ArrowRight, CalendarX, CircleCheck, IdCard, KeyRound, ListOrdered, PenLine, Save, Timer, UserRound } from 'lucide-react'
+import { ArrowRight, CalendarX, CircleCheck, IdCard, KeyRound, ListOrdered, Save, Timer, UserRound } from 'lucide-react'
 import Logo from '../../components/ui/Logo.jsx'
 import Button from '../../components/ui/Button.jsx'
 import { Field, Input } from '../../components/ui/Field.jsx'
@@ -16,17 +16,37 @@ import { dateTime } from '../../lib/format.js'
 
 const RULES = [
   { icon: Timer, title: 'Tự động đếm ngược', text: 'Đồng hồ chạy ngay khi bấm "Bắt đầu". Hết giờ, bài được tự động nộp.' },
-  { icon: Save, title: 'Lưu từng câu trả lời', text: 'Câu trả lời được lưu liên tục; lỡ tải lại trang vẫn làm tiếp được.' },
-  { icon: CircleCheck, title: 'Chấm trắc nghiệm tức thì', text: 'Trắc nghiệm, đúng/sai, điền đáp án được chấm ngay khi nộp.' },
-  { icon: PenLine, title: 'Tự luận do giáo viên chấm', text: 'Câu tự luận được giáo viên chấm theo tiêu chí và công bố sau.' },
+  {
+    icon: Save,
+    title: 'Lưu từng câu trả lời',
+    text: 'Mỗi lựa chọn được lưu ngay. Lỡ thoát giữa chừng: mở lại link, nhập đúng họ tên và mã để làm tiếp.',
+  },
+  { icon: CircleCheck, title: 'Chấm tự động khi nộp', text: 'Mỗi câu chọn 1 đáp án đúng; điểm được chấm ngay khi nộp.' },
 ]
 
+/** Warning when starting now leaves less time than the duration because the test closes sooner (server clock). */
+function closingSoonWarning(entry, offset) {
+  if (!entry.openNow || !entry.closesAt || !entry.durationMinutes) return null
+  const left = Math.floor((new Date(entry.closesAt).getTime() - (Date.now() + offset)) / 60000)
+  if (left >= entry.durationMinutes) return null
+  const when = left < 1 ? 'chưa đến 1 phút' : `khoảng ${left} phút`
+  return `Bài đóng lúc ${dateTime(entry.closesAt).slice(11)} — nếu bắt đầu bây giờ bạn chỉ còn ${when} (ít hơn thời gian làm bài ${entry.durationMinutes} phút).`
+}
+
 function Entry({ linkToken, entry, onStarted }) {
+  // Clock offset between server and this device, measured once when the entry loads
+  const [offset] = useState(() => new Date(entry.serverNow).getTime() - Date.now())
+  const warning = closingSoonWarning(entry, offset)
   const start = useStartByLink(linkToken)
   const { register, handleSubmit, formState } = useForm({ defaultValues: { passcode: '', takerName: '' } })
   const tiles = [
-    { icon: Timer, label: 'Thời gian', value: entry.durationMinutes ? `${entry.durationMinutes} phút` : 'Không giới hạn', note: 'Đếm ngược tự động' },
-    { icon: ListOrdered, label: 'Số câu', value: `${entry.questionCount} câu`, note: 'Trắc nghiệm & tự luận' },
+    {
+      icon: Timer,
+      label: 'Thời gian',
+      value: entry.durationMinutes ? `${entry.durationMinutes} phút` : 'Không giới hạn',
+      note: 'Đếm ngược tự động',
+    },
+    { icon: ListOrdered, label: 'Số câu', value: `${entry.questionCount} câu`, note: 'Trắc nghiệm 1 đáp án' },
     {
       icon: CalendarX,
       label: 'Hạn nộp',
@@ -70,7 +90,9 @@ function Entry({ linkToken, entry, onStarted }) {
             </p>
             {!entry.openNow ? (
               <p className="mt-5 rounded-2xl bg-accent-soft p-4 text-sm font-semibold text-accent-strong">
-                {entry.opensAt && new Date(entry.opensAt) > new Date() ? `Bài mở lúc ${dateTime(entry.opensAt)}.` : 'Bài kiểm tra hiện không mở.'}
+                {entry.opensAt && new Date(entry.opensAt) > new Date()
+                  ? `Bài mở lúc ${dateTime(entry.opensAt)}.`
+                  : 'Bài kiểm tra hiện không mở.'}
               </p>
             ) : entry.requiresLogin ? (
               <p className="mt-5 rounded-2xl bg-[#f1f5f9] p-4 text-sm">
@@ -83,11 +105,23 @@ function Entry({ linkToken, entry, onStarted }) {
                 onSubmit={handleSubmit((v) =>
                   start.mutate(
                     { passcode: v.passcode.trim(), takerName: v.takerName.trim() },
-                    { onSuccess: (session) => onStarted(session.attemptToken), onError: (e) => toast.error(errorMessage(e)) },
+                    {
+                      onSuccess: (session) => {
+                        if (session.resumed) toast.info('Tiếp tục bài làm dở — các câu đã chọn vẫn được giữ')
+                        onStarted(session.attemptToken)
+                      },
+                      onError: (e) => toast.error(errorMessage(e)),
+                    },
                   ),
                 )}
               >
-                <Field label="Họ và tên" required hint="Giáo viên dùng tên này để nhận ra bài của bạn" error={formState.errors.takerName && 'Nhập họ tên'}>
+                {warning && <p className="rounded-2xl bg-accent-soft p-4 text-sm font-semibold text-accent-strong">{warning}</p>}
+                <Field
+                  label="Họ và tên"
+                  required
+                  hint="Giáo viên nhận ra bài của bạn qua tên này. Lỡ thoát giữa chừng? Nhập đúng họ tên này để làm tiếp."
+                  error={formState.errors.takerName && 'Nhập họ tên'}
+                >
                   {(id) => (
                     <Input
                       id={id}
@@ -98,7 +132,12 @@ function Entry({ linkToken, entry, onStarted }) {
                     />
                   )}
                 </Field>
-                <Field label="Mã làm bài" required hint="Mã do giáo viên gửi cùng đường link" error={formState.errors.passcode && 'Nhập mã giáo viên gửi'}>
+                <Field
+                  label="Mã làm bài"
+                  required
+                  hint="Mã do giáo viên gửi cùng đường link"
+                  error={formState.errors.passcode && 'Nhập mã giáo viên gửi'}
+                >
                   {(id) => (
                     <Input
                       id={id}
@@ -168,6 +207,11 @@ export default function TakeTestPage() {
     setFinished(false)
   }
   const onFinished = useCallback(() => setFinished(true), [])
+  const onSessionLost = useCallback(() => {
+    attemptStore.clear(token)
+    setAttemptToken(null)
+    toast.error('Bài làm đã được mở ở nơi khác. Mở lại link, nhập đúng họ tên và mã để làm tiếp.')
+  }, [token])
 
   return (
     <div className="min-h-dvh bg-app">
@@ -191,7 +235,7 @@ export default function TakeTestPage() {
             }}
           />
         ) : attemptToken ? (
-          <TestRunner attemptToken={attemptToken} onFinished={onFinished} />
+          <TestRunner attemptToken={attemptToken} onFinished={onFinished} onSessionLost={onSessionLost} />
         ) : (
           <Reveal variant="app">
             <Entry linkToken={token} entry={entry.data} onStarted={started} />

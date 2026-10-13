@@ -27,7 +27,9 @@ Học viên A vào lớp bằng cách nào: (i) giáo viên mời (link/mã cho 
 |---|---|
 | Username (chỉ học viên) | 4–30 ký tự `a-z 0-9 . _`, duy nhất toàn hệ thống, không phân biệt hoa thường; chặn username nhạy cảm (admin, teacher…); không hiển thị cho người khác. Lỗi đăng nhập luôn chung "sai tên đăng nhập hoặc mật khẩu" |
 | Mật khẩu | Tối thiểu 8 ký tự, không ép chữ hoa/ký tự đặc biệt, chặn danh sách mật khẩu phổ biến/lộ; băm bcrypt/Argon2 (theo NIST 800-63B) |
-| Chống dò | Khoá tạm theo tài khoản sau nhiều lần sai liên tiếp + rate limit theo IP (Bucket4j), thời gian khoá ngắn |
+| Chống dò | Khoá tạm 15 phút sau 5 lần sai liên tiếp (gồm admin, gồm mã 2FA — mật khẩu đúng nhưng còn bước 2FA không xoá bộ đếm); **chưa** rate limit theo IP (cần hạ tầng/dependency). Chấp nhận rủi ro người ngoài cố ý nhập sai để khoá admin 15 phút (khoá ngắn, email admin không công khai) |
+| Bước bắt buộc | "Buộc đổi mật khẩu" và "admin bắt buộc 2FA" được chặn ở BE: access token mang claim `pwd`/`tfa`, mọi API ngoài `/auth/**`, `/public/**`, `/notifications` trả 403 `PASSWORD_CHANGE_REQUIRED` / `TWO_FACTOR_SETUP_REQUIRED`; đổi mật khẩu / bật 2FA xong FE refresh để lấy token mới. Access token cũ còn hiệu lực tới 15 phút |
+| Admin | 2FA bắt buộc ở `prod` (cờ `eduscrib.admin.require-two-factor`); không đặt lại mật khẩu qua email — khôi phục bằng `ADMIN_RESET_PASSWORD` trên máy chủ (`docs/README.md` § Deploy) |
 | Token | Access JWT 15–30 phút + refresh token (cookie HttpOnly/Secure/SameSite), xoay khi dùng, lưu hash, thu hồi được. Ngưỡng cụ thể chỉnh khi triển khai |
 | Google | Xác thực OIDC/ID token, khoá danh tính là `sub`; chỉ liên kết với tài khoản cùng email khi `email_verified=true`; lần đầu bắt buộc onboarding (chọn role, đặt tên hiển thị) |
 | Quên mật khẩu — Google/email | Học viên tự khôi phục qua email, không cần giáo viên |
@@ -37,11 +39,11 @@ Học viên A vào lớp bằng cách nào: (i) giáo viên mời (link/mã cho 
 Giáo viên tạo bài test, nhận **link** để gửi qua kênh ngoài. Người làm bài mở link → nhập **passcode** → nhập **tên** → làm bài; không cần tài khoản.
 - **Link:** chứa token ngẫu nhiên dài (≥128 bit), không đoán được; thu hồi/tạo lại được.
 - **Passcode:** mỗi link một mã, giáo viên đặt hoặc hệ thống sinh 6 số; chặn dò 10 lần sai / 15 phút.
-- **Phiên làm bài:** token riêng cho từng lượt làm, ngắn hạn (hết hạn khi hết giờ làm + đệm nhỏ), quyền chỉ gồm: đọc đề của lượt đó, lưu đáp án, nộp. Không có refresh dài hạn; F5 vẫn tiếp tục được (token trong `sessionStorage`); sang thiết bị khác thì giáo viên mở lại lượt làm nếu cần.
+- **Phiên làm bài:** token riêng cho từng lượt làm, ngắn hạn (hết hạn khi hết giờ làm + đệm nhỏ), quyền chỉ gồm: đọc đề của lượt đó, lưu đáp án, nộp. Không có refresh dài hạn; F5 vẫn tiếp tục được (token trong `sessionStorage`). Mất phiên (đóng tab, trình duyệt khác, thiết bị khác): mở lại link, nhập **đúng họ tên + mã** → tiếp tục lượt đang dở (không tính thêm lượt; token cũ bị vô hiệu, phiên cũ báo "đã mở ở nơi khác"). Chỉ tiếp tục lượt còn trong thời gian làm bài (bài không giới hạn giờ: lượt bắt đầu trong 3 giờ); lượt quá hạn được nộp tự động và tính 1 lượt. Chấp nhận rủi ro người biết mã nhập tên người khác (quyết định 2026-10-13).
 - **Cấu hình mỗi test (giáo viên):** thời gian mở/đóng, giới hạn thời gian làm, số lần làm/tên (mặc định 1), bắt buộc đăng nhập hay không, cho xem kết quả sau khi nộp (không/điểm/đáp án).
 - **Người đã đăng nhập (học viên A)** mở link: dùng tên hiển thị của mình và kết quả gắn vào hồ sơ; test có thể cấu hình "chỉ học viên đã đăng nhập".
-- **Ghép kết quả ẩn danh:** giáo viên có thể ghép lượt làm (tên tự nhập) vào một học viên trong danh sách quản lý (dạng B) để tính điểm/lịch sử; không ghép thì chỉ là kết quả riêng của bài test.
-- Không tin tên tự nhập: tên chỉ là nhãn hiển thị cho giáo viên; trùng tên cùng bài thì hệ thống yêu cầu thêm chi tiết.
+- **Ghép kết quả ẩn danh:** bài giao cho lớp — khi nộp, nếu tên tự nhập (không phân biệt hoa thường, bỏ khoảng trắng thừa) khớp **đúng 1** học viên đang học các lớp được giao thì hệ thống **tự ghép** (hiện "(tự ghép)" ở tab Bài làm); trùng tên hoặc không khớp thì giáo viên ghép tay; giáo viên luôn đổi/bỏ ghép được, và bấm "Ghép tự động" để chạy lại cho bài cũ. Bài "link tự do" (không giao lớp) không tự ghép. Ghép rồi thì lượt làm tính vào điểm/lịch sử của học viên đó; không ghép thì chỉ là kết quả riêng của bài test.
+- Không tin tên tự nhập: tên chỉ là nhãn hiển thị cho giáo viên; trùng tên cùng bài thì hệ thống yêu cầu thêm chi tiết; tên cũng là khoá để vào lại lượt dở.
 - Bảo vệ đề: đáp án đúng không gửi xuống trình duyệt khi đang làm; chỉ gửi câu hỏi của lượt làm sau khi nhập đúng passcode.
 
 ## 5. Ma trận quyền
@@ -62,7 +64,7 @@ Giáo viên tạo bài test, nhận **link** để gửi qua kênh ngoài. Ngư�
 
 ## 7. Rủi ro & pháp lý
 - **Passcode ngắn:** dễ bị đoán → rate limit theo link, khoá tạm, link dài ngẫu nhiên là lớp bảo vệ chính; giáo viên đổi passcode/thu hồi link khi bị lộ.
-- **Tên tự nhập có thể giả:** kết quả ẩn danh chỉ mang tính tham khảo; giáo viên ghép thủ công. Nếu cần chắc chắn thì đặt test "bắt buộc đăng nhập".
+- **Tên tự nhập có thể giả:** người khác gõ đúng tên một học viên thì bài vẫn được tự ghép vào học viên đó → giáo viên kiểm tra nhãn "(tự ghép)" trước khi chuyển điểm và bỏ ghép nếu sai. Cần chắc chắn thì đặt test "bắt buộc đăng nhập".
 - **Hồ sơ B và gộp hồ sơ khi nhận:** rủi ro gắn nhầm tài khoản → link mời dùng một lần, hết hạn ngắn, giáo viên thu hồi được.
 - **Phụ huynh dùng chung tài khoản:** em và phụ huynh cùng thấy học phí; chấp nhận theo quyết định sản phẩm.
 - **NĐ 13/2023/NĐ-CP (cần luật sư xác minh):** dữ liệu trẻ em cần đồng ý của cha mẹ (từ 7 tuổi cần cả sự đồng ý của trẻ). Với dạng B, chính giáo viên nhập dữ liệu trẻ nên giáo viên là bên thu thập — hiện có ô "đã có đồng ý của phụ huynh" khi giáo viên tạo hồ sơ; cần thêm điều khoản sử dụng. Với test ẩn danh, chỉ thu tên tự nhập, không lưu IP/thiết bị định danh.

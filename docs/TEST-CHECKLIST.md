@@ -83,7 +83,7 @@ Ký hiệu: **GV** = giáo viên, **HV** = học viên, **AD** = admin, `→` = 
 |---|---|---|
 | `/learn` | Tổng quan | Lớp tiếp theo, học phí, 7 ngày tới, kết quả |
 | `/learn/schedule` | Lịch học | Tuần / Tháng, xin nghỉ, chuyên cần |
-| `/learn/tests` | Bài kiểm tra | Tab Cần làm / Đã nộp / Đã chấm |
+| `/learn/tests` | Bài kiểm tra | Tab Cần làm / Đã làm / Lỡ hạn |
 | `/learn/tests/:testId/take` | — | Làm bài |
 | `/learn/grades` | Bảng điểm | |
 | `/learn/tuition` | Học phí | Phiếu, VietQR, gói buổi |
@@ -131,9 +131,11 @@ Ký hiệu: **GV** = giáo viên, **HV** = học viên, **AD** = admin, `→` = 
 - [ ] Header: các link cuộn đúng mục `/#tinh-nang`, `/#module`, `/#hoc-vien`; "Bảng giá" → `/bang-gia`; "Đăng nhập" → `/login`; "Dùng thử miễn phí" → `/register`.
 - [ ] Mobile: nút menu mở/đóng, khoá cuộn trang khi menu mở.
 - [ ] Các section: Hero, Vấn đề, Môn học, Module, Cổng học viên, Testimonials, Bảng giá (thẻ gói từ DB), CTA cuối, Footer; animation khi cuộn.
+- [ ] Chữ không còn nhắc rubric/tự luận/ma trận/bản đồ năng lực/nhắc lịch tự động; thẻ "Học viên & phụ huynh" nói đúng thông báo in-app + iCal.
 - [ ] Thẻ gói: FREE hiện "Miễn phí", gói chưa có giá hiện "Sắp công bố", nút "Bắt đầu miễn phí"/"Chọn gói …" → `/register`.
 
 ### 3.2. Bảng giá — `/bang-gia`
+- [ ] Dòng "Mọi gói đều có:" phía trên lưới; badge PRO ghi "Đề xuất" (không còn "Phổ biến nhất").
 - [ ] Thẻ gói (giá tháng/năm, giới hạn HV/lớp, tính năng), 3 cam kết, FAQ 5 câu, CTA cuối.
 
 ### 3.3. Trang giới thiệu GV & đăng ký học — `/t/:slug`
@@ -141,6 +143,9 @@ Luồng: khách `/t/:slug` → điền form → GV thấy ở `/app/leads`.
 - [ ] Hiện: danh xưng + tên, slogan, ảnh đại diện/ảnh bìa, màu chủ đạo, link Facebook/YouTube/Website (nếu có), mục "Bằng cấp & kinh nghiệm", "Các lớp học đang mở ghi danh" (chỉ lớp bật "Hiện lớp trên trang cá nhân"; học phí chỉ hiện khi bật "Hiện học phí…"; "Còn N chỗ").
 - [ ] Nút "Đăng ký" / anchor `#dang-ky`, `#lop-hoc`, `#kinh-nghiem` cuộn đúng.
 - [ ] Form: Họ tên PH (bắt buộc), SĐT, Email, Tên HV & lớp, Lớp quan tâm, Mục tiêu → "Gửi thông tin đăng ký" → màn cảm ơn.
+- [ ] Mở trang: ô "Lớp quan tâm" là "Chưa chọn"; bấm "Đăng ký tư vấn lớp này" trên thẻ lớp thứ 2 → cuộn tới form và chọn đúng lớp đó.
+- [ ] Chỉ nhập họ tên → lỗi đỏ dưới ô SĐT + focus; nhập email → lỗi biến mất. SĐT `0912.345.678`, `(+84) 912-345-678` gửi được; `0912 abc 678` bị từ chối.
+- [ ] `/t/khong-ton-tai` → khối "Không tìm thấy trang giáo viên" + 2 nút (Về trang chủ / Đăng ký EduScrib), chỉ 1 request.
 - [ ] Để trống họ tên → báo lỗi. GV tắt "Công khai trang giới thiệu" ở Cài đặt → trang không mở được.
 - [ ] GV cô Hà vào `/app/leads` → lead mới ở trạng thái "Mới", dashboard `/app` hiện "N đăng ký học mới".
 
@@ -150,11 +155,14 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Thiếu họ tên / mã → lỗi; sai mã → toast lỗi.
 - [ ] Đúng mã → làm bài: đồng hồ đếm ngược (nếu có giới hạn), danh sách câu, mỗi câu lưu tự động ("đang lưu" → "đã lưu").
 - [ ] **F5 giữa chừng** → vẫn làm tiếp đúng lượt (token lưu trên trình duyệt).
-- [ ] "Nộp bài" khi còn câu trống → hỏi "Còn N câu chưa làm. Vẫn nộp bài?".
+- [ ] **Mất phiên (đóng tab / trình duyệt khác)** → mở lại link, nhập đúng họ tên (không phân biệt hoa thường) + mã → toast "Tiếp tục bài làm dở", câu đã chọn còn nguyên, không tốn thêm lượt; tab cũ lưu/tải tiếp → "Bài làm đã được mở ở nơi khác". Lượt quá hạn không mở lại được (đã nộp tự động).
+- [ ] **Mất mạng khi làm bài** (DevTools → Offline): chọn đáp án → sau vài giây "Chưa lưu N câu" + nút "Thử lại", ô số câu viền đỏ; bật mạng → Thử lại → "đã lưu". Nộp khi còn câu chưa lưu → hỏi xác nhận; hết giờ thì nộp luôn.
+- [ ] Vào sát giờ đóng (giờ đóng sớm hơn bắt đầu + thời lượng) → khối cam cảnh báo chỉ còn khoảng N phút.
+- [ ] "Nộp bài" (nút trên và nút cuối trang) khi còn câu trống → hỏi "Còn N câu chưa làm. Vẫn nộp bài?".
 - [ ] Hết giờ → tự nộp (job BE chạy mỗi 60 giây nộp các bài quá hạn).
 - [ ] Kết quả hiển thị theo cài đặt "Sau khi nộp, học viên thấy": Ẩn điểm / Chỉ điểm / Điểm + đáp án / Điểm ngay, đáp án sau khi đóng đề.
 - [ ] "Làm bài khác / làm lại" → về màn nhập mã; vượt số lượt cho phép → báo lỗi.
-- [ ] ⚠ Kiểm tra nội dung: khối "Quy chế làm bài" vẫn nhắc "tự luận do giáo viên chấm", "điền đáp án" và trang đăng nhập nhắc "chấm tự luận theo rubric" — trong khi Khảo thí đã đổi sang **chỉ trắc nghiệm 1 đáp án** (V7). Có thể là chữ cũ cần sửa.
+- [ ] Khối "Quy chế làm bài" chỉ còn 3 ý trắc nghiệm 1 đáp án (không còn "tự luận"/"điền đáp án"). ⚠ Trang đăng nhập nhắc "chấm tự luận theo rubric" — trong khi Khảo thí đã đổi sang **chỉ trắc nghiệm 1 đáp án** (V7). Có thể là chữ cũ cần sửa.
 
 ---
 
@@ -166,20 +174,22 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] GV mới có gói Free (xem `/app/settings` mục Gói, `/app/billing`).
 
 ### 4.2. Đăng ký học viên — `/register`
-- [ ] Chọn "Tôi là học viên / phụ huynh" → Tên hiển thị, Cách đăng nhập: **Tên đăng nhập** (4–30 ký tự `a-z 0-9 . _`, tự chuyển chữ thường) hoặc **Email** → tạo → vào `/learn/join`.
+- [ ] Chọn "Tôi là học viên / phụ huynh" → **Tên học viên** (hint nhắc phụ huynh nhập tên con), Cách đăng nhập: **Tên đăng nhập** (4–30 ký tự `a-z 0-9 . _`, tự chuyển chữ thường) hoặc **Email** → tạo → vào `/learn/join`.
 - [ ] Username sai định dạng / trùng → lỗi.
 - [ ] Link "Đăng nhập ngay" → `/login`.
 
 ### 4.3. Đăng ký / đăng nhập Google (khi có `GOOGLE_CLIENT_ID`)
 - [ ] `/register` chọn role rồi bấm Google → tạo tài khoản đúng role.
 - [ ] `/login` bấm Google với email chưa có tài khoản → modal "Tạo tài khoản mới — Bạn là…" (Giáo viên / Học viên).
-- [ ] HV Google lần đầu → `/welcome` "Chào mừng bạn đến EduScrib!" → đặt Tên hiển thị → về `/learn`. Mở `/welcome` khi đã đặt tên → tự về trang chủ.
+- [ ] HV Google lần đầu → `/welcome` "Chào mừng bạn đến EduScrib!" → đặt Tên học viên → về `/learn`. Mở `/welcome` khi đã đặt tên → tự về trang chủ.
 - [ ] Email Google trùng tài khoản email/mật khẩu sẵn có → đăng nhập vào tài khoản đó (liên kết).
 
 ### 4.4. Đăng nhập — `/login`
 - [ ] Tab **Giáo viên**: nhãn "Email". Tab **Học viên**: nhãn "Tên đăng nhập hoặc email", gợi ý "Phụ huynh đăng nhập bằng tài khoản của con", ghi chú nhờ thầy cô đặt lại mật khẩu.
 - [ ] Đăng nhập GV → `/app`; HV bằng username (`minhanh`) và bằng email (`hs.linh@…`) → `/learn`; AD → `/admin`.
 - [ ] Sai mật khẩu → thông báo lỗi trên form. Tài khoản bị AD khoá → không đăng nhập được.
+- [ ] Sai 5 lần liên tiếp (kể cả **admin**) → lần sau báo "Tài khoản tạm khoá do nhập sai nhiều lần, vui lòng thử lại sau 15 phút", kể cả khi nhập đúng; hết 15 phút đăng nhập lại được (dev: mở khoá nhanh `update identity.users set locked_until = null, failed_login_count = 0 where …`).
+- [ ] HV đăng nhập bằng mật khẩu tạm → mọi API ngoài `/auth/**` trả 403 `PASSWORD_CHANGE_REQUIRED` cho tới khi đổi mật khẩu (FE tự đưa về `/change-password`).
 - [ ] Link "Quên mật khẩu?" → `/forgot-password`; "Đăng ký ngay" → `/register`.
 - [ ] Khối "tài khoản demo" (chỉ dev) điền sẵn đúng thông tin.
 
@@ -187,12 +197,14 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Đăng nhập AD → màn "Bước 2/2 · Xác thực 2 lớp" → nhập mã 6 số từ app → vào `/admin`.
 - [ ] Nhập **mã khôi phục** thay mã 6 số → vào được; dùng lại mã khôi phục đó lần 2 → bị từ chối.
 - [ ] Mã sai → lỗi; "Quay lại đăng nhập" → về form.
+- [ ] Mã sai tính chung bộ đếm với mật khẩu: 5 mã sai (kể cả qua nhiều lần đăng nhập lại) → tạm khoá 15 phút, mã đúng lúc này cũng bị từ chối (423).
 
 ### 4.6. Quên / đặt lại mật khẩu — `/forgot-password` → email → `/reset-password?token=…`
 - [ ] Nhập email → màn "Kiểm tra hộp thư" (không lộ email có tồn tại hay không).
 - [ ] Lấy link trong email (hoặc `notification.email_deliveries`) → `/reset-password?token=…` → mật khẩu mới + xác nhận → về `/login`, đăng nhập bằng mật khẩu mới được.
 - [ ] Dùng lại link lần 2 / link quá 60 phút → lỗi. Mở `/reset-password` không có token → "Liên kết không hợp lệ hoặc đã hết hạn".
 - [ ] Sau đặt lại, phiên đăng nhập khác bị đăng xuất.
+- [ ] Nhập **email admin** → vẫn màn "Kiểm tra hộp thư" nhưng không có email nào được gửi (`notification.email_deliveries` không có dòng `PASSWORD_RESET` cho admin). Khôi phục admin: env `ADMIN_RESET_PASSWORD` + khởi động lại 1 lần → đăng nhập bằng mật khẩu mới, bị buộc đổi, `/admin/audit` có `PASSWORD_RESET_BY_SERVER`.
 
 ### 4.7. Đổi mật khẩu — `/change-password`
 - [ ] Từ menu avatar → "Đổi mật khẩu": nhập mật khẩu hiện tại + mới + xác nhận → về trang chủ role. Sai mật khẩu hiện tại → lỗi. "Quay lại" → trang trước.
@@ -272,12 +284,13 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 ### 6.5. Modal "Học phí riêng · <tên HV>"
 - [ ] Đầu modal: lớp, cách tính, học phí lớp, học phí HV này (gói: còn/nợ N buổi).
 - [ ] Tab **Mức học phí**: học phí riêng (trống = theo lớp), vắng không phép / có phép: Theo lớp / Có tính / Không tính (ẩn với lớp theo tháng), ghi chú → "Lưu học phí riêng"; "Dùng mức của lớp".
-- [ ] Tab **Tăng / giảm**: Giảm học phí (%, số tiền, miễn phí số buổi) / Tăng học phí (%, số tiền), giá trị, từ–đến ngày, lý do → thêm; xoá từng khoản.
+- [ ] Tab **Tăng / giảm**: Giảm học phí (%, số tiền, miễn phí số buổi — "miễn phí số buổi" chỉ có ở lớp theo buổi; khoản cũ ở lớp tháng/gói ghi "(không áp dụng cho lớp theo tháng/gói)") / Tăng học phí (%, số tiền), giá trị, từ–đến ngày, lý do → thêm; xoá từng khoản.
 - [ ] Tab **Thêm / bớt buổi**: Thêm buổi / Bớt buổi, số buổi (1–50), đơn giá (bắt buộc với lớp theo tháng; theo buổi trống = học phí mỗi buổi; gói thì không có), ngày, lý do* → khoản "Đã tính vào phiếu" không xoá được.
 - [ ] Tab **Gói buổi** (chỉ lớp gói): Đã mua / Đã học / Thêm-bớt / Còn lại (hoặc Nợ), danh sách gói; hết gói → cảnh báo; "Lập phiếu gói mới" → tạo phiếu gói nháp (phát hành ở `/app/tuition`).
 
 ### 6.6. Modal "Lập phiếu học phí theo kỳ"
-- [ ] Chọn lớp, Từ ngày, Đến ngày (mặc định tháng trước) → "Tạo phiếu nháp" → toast "Đã tạo N phiếu nháp, bỏ qua M (đã có phiếu kỳ này)".
+- [ ] Chọn lớp, Từ ngày, Đến ngày (mặc định tháng trước) → "Tạo phiếu nháp" → toast "Đã tạo N phiếu nháp · bỏ qua: X đã có phiếu trùng/chồng kỳ, Y đang tạm nghỉ, Z không có buổi tính tiền, W còn buổi trong gói" (chỉ hiện lý do khác 0); không tạo được phiếu nào → "Không có phiếu mới — bỏ qua: …"; lớp không có HV trong kỳ → "Lớp chưa có học viên trong kỳ này".
+- [ ] HV tạm nghỉ không có phiếu; lớp theo buổi: HV không điểm danh tính tiền và không có điều chỉnh → không có phiếu (không còn phiếu 0 đ); lập lại kỳ chồng lấn kỳ cũ (vd. 15 → 14 tháng sau) → bỏ qua "đã có phiếu trùng/chồng kỳ"; huỷ phiếu cũ rồi lập lại được.
 - [ ] Kiểm tra số tiền: theo buổi = số buổi tính tiền × đơn giá (± quy tắc vắng); theo tháng = mức tháng; dòng giảm giá lớp/riêng, tăng, thêm/bớt buổi xuất hiện đúng.
 
 ### 6.7. Bảng điểm (tab trong chi tiết lớp)
@@ -289,7 +302,11 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Icon bóng thoại → "Nhận xét cho điểm" (≤ 500 ký tự; cần có điểm trước).
 - [ ] "Lưu điểm (N)"; điểm ngoài 0–10 → "Điểm phải từ 0 đến 10".
 - [ ] Cột TB mỗi đầu điểm, Điểm tổng (làm tròn 2 chữ số, chỉ khi đủ điểm/100%).
-- [ ] "Công bố điểm tổng" / "Ẩn điểm tổng".
+- [ ] "Công bố điểm tổng" / "Ẩn điểm tổng". Còn đầu điểm chưa công bố → nút khoá + gợi ý "Công bố các đầu điểm trước: …"; ẩn một đầu điểm (hoặc thêm đầu điểm) khi điểm tổng đang công bố → điểm tổng tự ẩn (toast báo).
+- [ ] Công bố khi còn điểm chưa lưu → toast "Lưu điểm trước khi công bố"; công bố đầu điểm/điểm tổng có hộp xác nhận (số HV, số HV nhận thông báo).
+- [ ] Gõ điểm rồi bấm tab khác / menu bên trái / F5 → hỏi "Còn N điểm chưa lưu…"; lưu xong thì không hỏi.
+- [ ] Ô trống trong cột đã có điểm tô vàng (aria "thiếu điểm"); "—" ở Điểm tổng có tooltip lý do (thiếu đầu điểm nào / trọng số ≠ 100%); phụ đề "· N học viên còn thiếu điểm"; cột Điểm tổng cố định khi cuộn ngang.
+- [ ] Học viên (`/learn/grades`) không thấy điểm tổng khi còn đầu điểm ẩn (kể cả lớp demo "Luyện thi vào 10 – Toán" sau V14).
 - [ ] "Xuất Excel" → tải `bang-diem.xlsx`.
 - [ ] "Lưu thành mẫu" (tên mẫu; trùng tên ghi đè) → lớp khác "Dùng mẫu của tôi" → chọn "Dùng mẫu này" / xoá mẫu.
 - [ ] Đầu điểm chuyên cần tự tính đúng: 10 × (có mặt + trễ) / số buổi đã điểm danh, bỏ buổi vắng có phép.
@@ -353,11 +370,11 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 
 ### 9.2. Danh sách bài kiểm tra — `/app/tests`
 - [ ] Thẻ: tổng số đề (đang mở/đã đóng/nháp), lượt làm tháng này (so tháng trước), điểm TB, Ngân hàng đề (bấm → `/app/question-bank` hoặc `?missing=1` nếu có câu thiếu đáp án).
-- [ ] Tìm theo tên; tab Tất cả / Đang mở / Đã đóng / Bản nháp; cột tên & lớp (hoặc "Link tự do"), cấu trúc, thời gian & hạn, bài nộp, trạng thái; bấm dòng → `/app/tests/:id`.
+- [ ] Tìm theo tên; tab Tất cả / Đang mở / Đã đóng / Bản nháp; cột tên & lớp (hoặc "Link tự do"; trên mobile card cũng hiện lớp / "Link tự do"), cấu trúc, thời gian & hạn, bài nộp, trạng thái; bấm dòng → `/app/tests/:id`.
 - [ ] Nút "Ngân hàng đề", "Tạo đề thi mới" → `/app/tests/new`.
 
 ### 9.3. Tạo bài thi — `/app/tests/new` (wizard 3 bước)
-- [ ] **Bước 1 Thông tin bài thi**: tên*, hướng dẫn, giao cho lớp (chip nhiều lớp), thời gian (trống = không giới hạn), số lượt mỗi người (1–20), mở từ / đóng lúc, "Sau khi nộp, học viên thấy", "Điểm đưa vào bảng điểm" (Lượt cao nhất / gần nhất), trộn câu, trộn phương án, "Chỉ học viên đăng nhập của lớp". Thiếu tên → không qua bước 2.
+- [ ] **Bước 1 Thông tin bài thi**: tên*, hướng dẫn, giao cho lớp (chip nhiều lớp), thời gian (trống = không giới hạn), số lượt mỗi người (1–20), mở từ / đóng lúc, "Sau khi nộp, học viên thấy" (mặc định "Hiện điểm ngay, đáp án sau khi đóng đề"; chưa đặt giờ đóng → ghi chú đáp án chỉ hiện khi bấm "Đóng bài"; chọn "Hiện điểm và đáp án" + số lượt > 1 → hộp cảnh báo vàng thay ghi chú, vẫn lưu được), "Điểm đưa vào bảng điểm" (Lượt cao nhất / gần nhất), trộn câu, trộn phương án, "Chỉ học viên đăng nhập của lớp". Thiếu tên → không qua bước 2.
 - [ ] **Bước 2 Chọn câu hỏi**: "Chọn từ ngân hàng" (cây phân vùng, tìm, tick từng câu, "Chọn tất cả câu có đáp án (N)") hoặc "Lấy ngẫu nhiên" (dòng: phân vùng × độ khó × số câu, "Gồm cả phân vùng con", "Thêm dòng", "Bốc câu"; thiếu câu → danh sách "Ngân hàng chưa đủ câu"). Panel phải liệt kê câu đã chọn, bỏ từng câu; câu thiếu đáp án → "chỉ lưu nháp được".
 - [ ] **Bước 3 Xem lại đề & điểm**: điểm mặc định 10 chia đều, sửa điểm từng câu, "Chia đều 10 điểm", lên/xuống, bỏ câu.
 - [ ] "Lưu nháp" / "Lưu & phát hành" (bị khoá khi có câu thiếu đáp án hoặc điểm không hợp lệ) → chuyển `/app/tests/:id`. Phát hành bài giao lớp → HV nhận thông báo.
@@ -368,10 +385,11 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] "Cài đặt" → modal Cài đặt bài thi (cùng trường bước 1) → lưu.
 - [ ] "Nhân bản" → mở bài mới (nháp).
 - [ ] "Phát hành" (khoá khi chưa có câu/thiếu đáp án) ↔ "Đóng bài" ↔ "Mở lại".
-- [ ] Xoá bài (confirm) → về `/app/tests`.
+- [ ] Xoá bài → modal nêu số bài làm bị ảnh hưởng (bài đang phát hành có bài làm: nút "Đóng bài thay vì xoá") → "Xoá bài" → về `/app/tests`.
 - [ ] **Tab Đề thi**: xem đề kèm đáp án đúng; chưa ai làm → "Sửa đề" (Chọn câu hỏi / Sắp xếp & điểm → "Lưu đề"); đã có bài làm → badge "Đã khoá".
 - [ ] **Tab Chia sẻ**: bài "Chỉ học viên đăng nhập" → chỉ có ghi chú hướng dẫn. Tắt tuỳ chọn đó → "Tạo link làm bài": mã tự đặt (chữ/số ≤ 12) hoặc trống = 6 số ngẫu nhiên → hiện link + mã **một lần**, sao chép link, "Sao chép tin nhắn gửi Zalo"; danh sách "Link đang hoạt động" → "Thu hồi" (người chưa làm không vào được). Bài chưa phát hành → ghi chú.
-- [ ] **Tab Bài làm**: bảng người làm (bài qua link: "Làm qua link, chưa ghép học viên" hoặc "→ tên HV"), nộp lúc, thời gian làm, số câu đúng, điểm, thang 10, trạng thái. Bấm dòng → modal bài làm (đáp án đúng/sai/bỏ trống từng câu; với bài qua link: chọn "Người làm là học viên nào?" để ghép).
+- [ ] **Tab Bài làm**: bảng người làm (bài qua link: "Làm qua link, chưa ghép học viên" hoặc "→ tên HV"), nộp lúc, thời gian làm, số câu đúng, điểm, thang 10, trạng thái. Bấm dòng → modal bài làm (đáp án đúng/sai/bỏ trống từng câu; với bài qua link: chọn "Người làm là học viên nào?" để ghép). Bài giao lớp: tên nhập khớp đúng 1 học viên (hoa/thường, khoảng trắng thừa không ảnh hưởng) → tự ghép, hiện "→ tên (tự ghép)"; trùng tên / không khớp / bài "Link tự do" → không ghép. Nút "Ghép tự động" chạy lại cho bài cũ (toast số bài ghép/chưa khớp). Mobile: thấy tên người làm + học viên đã ghép.
+- [ ] "Chuyển điểm vào bảng điểm" lần 2 cùng đầu điểm → cập nhật đúng cột cũ (không thêm cột), modal báo "Đã chuyển vào cột …"; chọn đầu điểm khác của cùng lớp → lỗi 409 nêu cột cũ; có bài tự ghép → modal nhắc kiểm tra. Chấm lại câu hỏi của bài đã chuyển điểm → toast nhắc chuyển lại.
 - [ ] "Xuất Excel" → `ket-qua.xlsx`.
 - [ ] "Chuyển điểm vào bảng điểm": chọn lớp (nếu nhiều lớp), đầu điểm, tên cột → "Chuyển điểm" → toast số điểm chuyển, số bài bỏ qua (chưa ghép HV) → kiểm tra cột mới trong tab Bảng điểm của lớp.
 - [ ] **Tab Thống kê**: hoàn thành %, điểm TB/cao nhất/thấp nhất (thang 10), phổ điểm, bảng theo từng câu (số lượt chọn mỗi phương án, tỉ lệ đúng, điểm TB).
@@ -403,10 +421,10 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Mỗi HV/lớp: cách tính, học phí (mức riêng gạch mức lớp), khoản tăng/giảm, "+N buổi chờ tính", "Còn/Nợ N buổi" (gói), chưa đóng; "Điều chỉnh" / bấm dòng → modal Học phí riêng (6.5).
 
 ### 11.3. Modal chi tiết phiếu
-- [ ] **Nháp**: "Sửa phiếu" (sửa dòng: loại, nội dung, số lượng, đơn giá; thêm/xoá dòng; ghi chú; tổng mới) → "Lưu phiếu nháp"; "Xoá nháp"; "Phát hành" → gửi thông báo cho HV.
+- [ ] **Nháp**: "Sửa phiếu" (sửa dòng: loại, nội dung, số lượng, đơn giá; thêm/xoá dòng; ghi chú; tổng mới) → "Lưu phiếu nháp"; "Xoá nháp"; "Phát hành" → gửi thông báo cho HV. Sửa nháp giữ dòng "Thêm/bớt buổi" → khoản điều chỉnh vẫn "Đã tính vào phiếu"; xoá dòng đó → khoản điều chỉnh xoá được và được tính lại ở phiếu sau.
 - [ ] **Đã phát hành**: phiếu kèm VietQR (theo tài khoản ngân hàng mặc định ở Cài đặt); "In"; "Tải PDF".
-- [ ] "Ghi nhận thanh toán": số tiền (mặc định giá ưu đãi đóng sớm nếu còn hạn), hình thức (Chuyển khoản / Tiền mặt / Khác), mã giao dịch → "Ghi nhận" → tạo phiếu thu; đóng một phần → "Đóng một phần"; đủ → "Đã đóng".
-- [ ] Danh sách đã thanh toán: "Phiếu thu PDF", "Huỷ khoản thu" (confirm). Khoản tự ghi qua PayOS hiện hình thức "PayOS".
+- [ ] "Ghi nhận thanh toán": số tiền (mặc định giá ưu đãi đóng sớm nếu còn hạn), **Ngày thu** (mặc định hôm nay, không chọn được ngày tương lai; chọn ngày trước → khoản thu ghi ngày đó, ưu đãi đóng sớm xét theo ngày thu), hình thức (Chuyển khoản / Tiền mặt / Khác), mã giao dịch → "Ghi nhận" → tạo phiếu thu; đóng một phần → "Đóng một phần"; đủ → "Đã đóng". Mobile: form 1 cột, nút "Ghi nhận" rộng toàn chiều ngang.
+- [ ] Danh sách đã thanh toán: "Phiếu thu PDF", "Huỷ khoản thu" (confirm). Khoản tự ghi qua PayOS hiện hình thức "PayOS". Huỷ khoản thu của phiếu đã áp "Ưu đãi đóng sớm" → dòng ưu đãi biến mất, tổng phải đóng trở lại như cũ, phiếu về "Chưa đóng"/"Đóng một phần", giá ưu đãi hiện lại nếu còn hạn.
 - [ ] Hình thức ghi tay không có "PayOS". GV đã bật PayOS + phiếu còn nợ → khối "Sao chép link thanh toán" → link `/pay/<token>` (bấm lại → cùng link).
 - [ ] "Huỷ phiếu" (chỉ khi chưa có khoản thu nào).
 - [ ] Vượt "Phiếu thu mỗi tháng" của gói → lỗi.
@@ -489,9 +507,9 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] "Chuyên cần của bạn": tỉ lệ, số Đúng giờ / Đi muộn / Có phép / Không phép, lịch sử ("Xem tất cả N buổi" / "Thu gọn").
 
 ### 13.3. Bài kiểm tra — `/learn/tests` → `/learn/tests/:testId/take`
-- [ ] Tab Cần làm / Đã nộp / Đã chấm; lọc lớp/GV.
-- [ ] Thẻ bài: lớp, hạn, trạng thái lượt cuối, thời gian, "Lượt x/y", điểm lượt cuối /10; "Bài chưa mở hoặc đã đóng".
-- [ ] "Làm bài ngay" / "Làm tiếp" / "Làm lại" → `/learn/tests/:id/take` → làm như 3.4 (lưu từng câu, đếm giờ, nộp) → kết quả theo cài đặt hiển thị; "← Bài kiểm tra" quay lại.
+- [ ] Tab Cần làm / Đã làm (bài đã chấm còn lượt nằm ở đây, vẫn có "Làm lại") / Lỡ hạn (chỉ hiện khi có bài); lọc lớp/GV.
+- [ ] Thẻ bài: lớp, hạn (đỏ chỉ khi còn < 24 giờ; quá hạn ghi "Đã đóng …"; chưa mở có "Mở lúc …"), trạng thái lượt cuối, thời gian, "Lượt x/y", điểm lượt cuối /10; "Bài chưa mở hoặc đã đóng".
+- [ ] "Làm bài ngay" / "Làm lại" → `/learn/tests/:id/take` hiện màn "Bắt đầu làm bài?" (thời gian, số câu, lượt thứ x/y, hạn, cách tính điểm, cảnh báo trừ lượt/lượt cuối) — kể cả mở thẳng URL; chưa bấm "Bắt đầu làm bài" thì GV chưa thấy lượt mới; "Để sau" về danh sách. "Làm tiếp" (lượt dở còn hạn) vào thẳng bài không hỏi; lượt dở quá hạn không hiện "Làm tiếp". Làm như 3.4 (lưu từng câu, đếm giờ, nộp) → kết quả theo cài đặt hiển thị; "← Bài kiểm tra" quay lại.
 - [ ] "Xem kết quả" → modal kết quả.
 - [ ] Bài hết lượt / quá hạn → không còn nút làm. Bài "chỉ HV đăng nhập" mà HV không thuộc lớp → không thấy.
 
@@ -536,7 +554,8 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 ## 14. Admin — `/admin`
 
 ### 14.1. Tổng quan — `/admin`
-- [ ] 4 thẻ: Giáo viên, HV có tài khoản, Lớp học, Góp ý cần xử lý.
+- [ ] 4 thẻ: Giáo viên, HV có tài khoản, Lớp học, Việc cần xử lý (= thanh toán chờ + yêu cầu xoá đang mở + góp ý mới; đỏ khi có yêu cầu xoá sắp/quá hạn).
+- [ ] Card "Việc cần xử lý": 3 dòng (Thanh toán gói chờ xác nhận / Yêu cầu xoá dữ liệu kèm "Hạn gần nhất" + badge Sắp/quá hạn / Góp ý mới) với nút "Xem" tới màn tương ứng (yêu cầu xoá → `/admin/cleanup?tab=requests`); cả 3 = 0 → "Không có việc tồn đọng".
 - [ ] "Doanh thu gói 6 tháng" (tooltip số thanh toán, GV mới); có yêu cầu chờ → nút "N chờ xác nhận · số tiền" → `/admin/payments`.
 - [ ] "Tài khoản đăng ký mới" 30 ngày; "Cơ cấu gói" (tên gói, %, vòng tỉ lệ gói trả phí).
 - [ ] "Email hệ thống" 30 ngày (đã gửi / lỗi / đang chờ); "Lưu trữ & hoạt động" (dung lượng theo loại tệp, HV hoạt động 7/30 ngày).
@@ -574,24 +593,30 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 
 ### 14.6. Dọn tài khoản — `/admin/cleanup`
 - [ ] "Chạy thử" → modal xem trước (không lưu gì): sẽ đánh dấu, chờ duyệt, sẽ xoá hẳn.
-- [ ] "Quét ngay" → toast "Đánh dấu N, gửi cảnh báo M" → `hocviencu` xuất hiện trạng thái "Đã cảnh báo".
+- [ ] "Quét ngay" → hộp xác nhận hiện "Sẽ đánh dấu N tài khoản… gửi email cảnh báo M" → bấm "Quét ngay" → toast "Đánh dấu N, gửi cảnh báo M" → `hocviencu` xuất hiện trạng thái "Đã cảnh báo".
 - [ ] "Giữ lại" (Đã đánh dấu / Đã cảnh báo). "Duyệt xoá" chỉ bật sau 30 ngày kể từ cảnh báo ("Duyệt được từ …") → "Đã xoá mềm" (người dùng không đăng nhập được) → "Khôi phục" trong 30 ngày.
 - [ ] "Hiện cả hồ sơ đã đóng".
 - [ ] Người dùng bị cảnh báo **đăng nhập lại** → hồ sơ tự đóng (giữ tài khoản).
 - [ ] Không bị đánh dấu: admin, GV có gói trả phí, HV còn học lớp nào.
 
 ### 14.7. Yêu cầu xoá dữ liệu (NĐ 13) — tab trong `/admin/cleanup`
-- [ ] Danh sách yêu cầu (tài khoản, vai trò, lý do, trạng thái); "Hiện cả yêu cầu đã xử lý".
+- [ ] Danh sách yêu cầu (tài khoản, vai trò, gửi lúc, **Hạn xử lý** = gửi + 20 ngày kèm "còn N ngày"/"quá N ngày", badge đỏ ≤ 3 ngày, vàng ≤ 7 ngày; lý do, trạng thái); "Hiện cả yêu cầu đã xử lý".
+- [ ] Người dùng gửi yêu cầu (4.x / `/app/settings`, `/learn/profile`) → admin nhận thông báo + email "Có yêu cầu xoá dữ liệu mới" (không kèm lý do), người gửi nhận thông báo "Đã nhận yêu cầu xoá dữ liệu" + thẻ hiện "Hạn phản hồi".
+- [ ] Hộp xác nhận (`ConfirmDialog`) thay `window.confirm` ở "Duyệt xoá" (14.6) và modal người dùng (Buộc đổi / Gỡ Google / Khoá / Mở khoá).
 - [ ] "Bắt đầu xử lý" → Đang xử lý; "Từ chối" (lý do bắt buộc → gửi thông báo + email); "Xoá tài khoản" (lời nhắn tuỳ chọn) → xoá mềm, khôi phục được ở tab Không hoạt động trong 30 ngày.
 
 ### 14.8. Nhật ký quản trị — `/admin/audit`
 - [ ] Lọc thao tác (khoá/mở khoá, buộc đổi mật khẩu, thu hồi phiên, gỡ Google, xoá mềm, giữ lại, khôi phục, xoá hẳn, xác nhận/từ chối thanh toán, bật/tắt 2FA); phân trang; không sửa/xoá được.
+- [ ] Action mới (gói 05): đổi giới hạn một gói ở `/admin/plans` → dòng "Đổi giới hạn gói" hiện "Học viên tối đa: 30 → 50" (null = "Không giới hạn"); đổi tính năng → "Đổi tính năng gói" (danh sách có dấu phẩy); đặt giá mới → "Đặt giá gói mới"; bấm Lưu không đổi gì → không thêm dòng; "Xuất Excel" ở `/admin/users` → "Xuất danh sách người dùng"; "Quét ngay" ở `/admin/cleanup` → "Quét tài khoản không hoạt động"; trả lời / đổi trạng thái / gộp góp ý → "Trả lời/Cập nhật/Gộp góp ý" (không lộ nội dung); admin đổi mật khẩu → "Đổi mật khẩu quản trị"; "Gỡ liên kết Google" ghi email đã che (`s***@gmail.com`); từ chối yêu cầu xoá dữ liệu không ghi lý do vào nhật ký.
+- [ ] Gọi API thiếu/sai kiểu tham số (vd. `/teacher/monthly-reports` thiếu `classId`) → 400 với thông báo tiếng Việt, không có stack trace.
 
 ### 14.9. Bảo mật — `/admin/security`
 - [ ] "Bắt đầu thiết lập" → khoá bí mật (nhóm 4 ký tự) + link otpauth → nhập mã 6 số → "Xác nhận và bật" → 8 mã khôi phục ("Sao chép mã khôi phục", "Đã lưu") → badge "Đang bật".
 - [ ] Đăng xuất → đăng nhập lại phải qua bước 2FA (4.5).
-- [ ] "Tắt xác thực 2 lớp" bằng mã hiện tại hoặc mã khôi phục.
+- [ ] "Tắt xác thực 2 lớp" bằng mã hiện tại hoặc mã khôi phục (chỉ khi cờ bắt buộc tắt — dev mặc định).
 - [ ] "Đổi mật khẩu" → `/change-password`.
+- [ ] **Bắt buộc 2FA** (prod; dev thử: chạy BE với env `EDUSCRIB_ADMIN_REQUIRETWOFACTOR=true`, admin chưa bật 2FA): đăng nhập AD → tự vào `/admin/security`, banner vàng "Bắt buộc bật xác thực 2 lớp…", mô tả ghi "bắt buộc"; gõ `/admin/users` → bị đưa về `/admin/security`; API `/api/v1/admin/**` trả 403 `TWO_FACTOR_SETUP_REQUIRED`; chuông thông báo vẫn chạy. Thiết lập xong → lưu mã khôi phục → vào `/admin` được. Đã bật: không có khối "Tắt xác thực 2 lớp".
+- [ ] Thẻ "Mật khẩu" ghi rõ tạm khoá 15 phút sau 5 lần sai và cách khôi phục bằng `ADMIN_RESET_PASSWORD`.
 
 ---
 
@@ -657,6 +682,7 @@ Chuẩn bị: PayOS phải gọi được webhook → chạy ngrok trỏ cổng 
 - [ ] HV `/learn/tuition`: phiếu còn nợ có nút "Thanh toán qua PayOS" (thẻ phiếu + modal) → trang PayOS → trả → về `/payment/result` → "Thanh toán thành công" → "Về trang học phí": phiếu Đã đóng (hoặc Đóng một phần), có phiếu thu; GV nhận thông báo "Đã nhận … qua PayOS".
 - [ ] Huỷ ở trang PayOS → `/payment/result?…cancel=true` → "Bạn đã huỷ thanh toán"; phiếu không đổi.
 - [ ] Thêm `&status=PAID` vào URL kết quả của link chưa trả → vẫn "Đang chờ" (không tin query).
+- [ ] VietQR trên điện thoại (`/learn/tuition` modal phiếu + `/pay/:token`): QR nằm trên bảng; có Ngân hàng / STK / Chủ TK / Số tiền / Nội dung CK, nút Chép hiện toast "Đã chép"; "Lưu ảnh QR" tải ảnh (hoặc mở tab ảnh khi bị chặn); "Gửi cho bố mẹ" chỉ hiện khi trình duyệt hỗ trợ; thẻ phiếu chưa đóng có dòng "Đóng trước …" khi còn ưu đãi; ô tiền không gãy dòng.
 - [ ] Link công khai `/pay/:token` (mở ẩn danh): phiếu, học viên, kỳ, hạn đóng, VietQR, nút PayOS; phiếu đã đóng → "Phiếu đã được thanh toán đủ"; phiếu huỷ / token sai → "Link thanh toán không hợp lệ hoặc phiếu đã huỷ".
 - [ ] GV ghi tay đủ tiền rồi người trả vẫn trả bằng link PayOS cũ → không ghi thêm, thẻ PayOS ở Cài đặt có dòng "Thanh toán cần kiểm tra" + thông báo GV.
 - [ ] Gói: `/app/billing` → tạo yêu cầu → "Thanh toán qua PayOS" → trả → gói tự kích hoạt, lịch sử ghi "PayOS (tự động)"; khối VietQR vẫn hiện dưới "Hoặc chuyển khoản thủ công". Huỷ yêu cầu khi link PayOS đang mở → huỷ được. Admin "Xác minh webhook PayOS" ở `/admin/payments`.

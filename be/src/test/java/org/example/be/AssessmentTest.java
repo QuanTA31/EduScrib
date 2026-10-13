@@ -21,8 +21,10 @@ import org.example.be.dto.assessment.AssessmentDtos.SaveTestQuestionsRequest;
 import org.example.be.dto.assessment.AssessmentDtos.StartByLinkRequest;
 import org.example.be.dto.assessment.AssessmentDtos.TakeQuestion;
 import org.example.be.dto.assessment.AssessmentDtos.TestDetailResponse;
+import org.example.be.dto.assessment.AssessmentDtos.TestEntryResponse;
 import org.example.be.dto.assessment.AssessmentDtos.TestQuestionItem;
 import org.example.be.dto.assessment.AssessmentDtos.TestQuestionResponse;
+import org.example.be.dto.assessment.AssessmentDtos.StudentTestResponse;
 import org.example.be.dto.assessment.AssessmentDtos.TestRequest;
 import org.example.be.entity.assessment.Test;
 import org.example.be.entity.assessment.TestAttempt;
@@ -41,7 +43,10 @@ import org.example.be.dto.grading.GradingDtos.ComponentResponse;
 import org.example.be.service.grading.GradebookService;
 import org.example.be.support.IntegrationTest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import jakarta.persistence.EntityManager;
 import org.springframework.mock.web.MockMultipartFile;
 import org.apache.poi.xwpf.usermodel.XWPFAbstractNum;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
@@ -57,6 +62,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -89,6 +95,10 @@ class AssessmentTest extends IntegrationTest {
     private TestTakingService takingService;
     @Autowired
     private GradebookService gradebookService;
+    @Autowired
+    private JdbcClient jdbc;
+    @Autowired
+    private EntityManager entityManager;
 
     /** Anonymous link taker is graded on submit (exact choice only), then the score goes to the gradebook. */
     @org.junit.jupiter.api.Test
@@ -386,6 +396,545 @@ class AssessmentTest extends IntegrationTest {
                 .isInstanceOf(ApiException.class);
     }
 
+    /** Returning by link with the same name (typed differently) continues the unfinished attempt: same attempt, answers kept, token rotated. */
+    @org.junit.jupiter.api.Test
+    void resumeByLinkKeepsSameAttemptAndAnswers() {
+        Long teacher = createTeacher("GV tiếp tục");
+        LinkedTest t = linkedTest(teacher, null, "Tiếp tục", 15, null, 1,
+                question(teacher, null, "2 + 2 = ?", "4", "3", "5"), question(teacher, null, "3 × 3 = ?", "9", "6", "12"));
+        AttemptSessionResponse first = start(t, "Nguyễn An");
+        Long attemptId = onlyAttemptId(teacher, t.id());
+        answer(first, first.questions().getFirst(), "4");
+
+        AttemptSessionResponse second = takingService.startByLink(t.token(), new StartByLinkRequest("ABC123", "  nguyễn   an "));
+        assertThat(second.resumed()).isTrue();
+        assertThat(second.attemptToken()).isNotEqualTo(first.attemptToken());
+        assertThat(testService.attempts(teacher, t.id())).hasSize(1);
+        assertThat(onlyAttemptId(teacher, t.id())).isEqualTo(attemptId);
+        assertThat(second.questions().getFirst().selectedChoiceId()).isEqualTo(choiceId(first.questions().getFirst(), "4"));
+    }
+
+    /** After a resume the previous token is rejected with 404 for both reading and saving answers. */
+    @org.junit.jupiter.api.Test
+    void oldTokenIsRejectedAfterResume() {
+        Long teacher = createTeacher("GV xoay token");
+        LinkedTest t = linkedTest(teacher, null, "Xoay token", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse first = start(t, "Nguyễn An");
+        start(t, "Nguyễn An");
+
+        assertThatThrownBy(() -> takingService.session(first.attemptToken()))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThatThrownBy(() -> takingService.saveAnswer(first.attemptToken(),
+                new SaveAnswerRequest(first.questions().getFirst().testQuestionId(), choiceId(first.questions().getFirst(), "2"))))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    /** A resumed attempt that is submitted uses the single allowed attempt, so the same name is refused afterwards. */
+    @org.junit.jupiter.api.Test
+    void resumedAttemptCountsOnceWhenSubmitted() {
+        Long teacher = createTeacher("GV nộp");
+        LinkedTest t = linkedTest(teacher, null, "Nộp", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        start(t, "Nguyễn An");
+        AttemptSessionResponse resumed = start(t, "Nguyễn An");
+        takingService.submit(resumed.attemptToken());
+
+        assertThatThrownBy(() -> start(t, "Nguyễn An"))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getMessage()).contains("hết 1 lượt");
+                });
+    }
+
+    /** An overdue unfinished attempt is submitted automatically and counts; with one attempt allowed the name is refused. */
+    @org.junit.jupiter.api.Test
+    void overdueAttemptIsSubmittedAndCountsAsUsed() {
+        Long teacher = createTeacher("GV quá hạn");
+        LinkedTest t = linkedTest(teacher, null, "Quá hạn", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse first = start(t, "Nguyễn An");
+        exec("update assessment.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?", onlyAttemptId(teacher, t.id()));
+
+        assertThatThrownBy(() -> start(t, "Nguyễn An"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
+        assertThat(takingService.result(first.attemptToken()).status()).isEqualTo(TestAttempt.Status.GRADED);
+    }
+
+    /** With two attempts allowed, an overdue unfinished attempt is graded and the name gets a fresh attempt (not resumed). */
+    @org.junit.jupiter.api.Test
+    void overdueAttemptDoesNotBlockNewAttemptWhenMoreAllowed() {
+        Long teacher = createTeacher("GV quá hạn hai lượt");
+        LinkedTest t = linkedTest(teacher, null, "Quá hạn 2", 15, null, 2, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse first = start(t, "Nguyễn An");
+        exec("update assessment.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?", onlyAttemptId(teacher, t.id()));
+
+        AttemptSessionResponse fresh = start(t, "Nguyễn An");
+        assertThat(fresh.resumed()).isFalse();
+        assertThat(fresh.attemptToken()).isNotEqualTo(first.attemptToken());
+        assertThat(takingService.result(first.attemptToken()).status()).isEqualTo(TestAttempt.Status.GRADED);
+        assertThat(testService.attempts(teacher, t.id())).hasSize(2);
+    }
+
+    /** A different typed name never resumes another person's unfinished attempt. */
+    @org.junit.jupiter.api.Test
+    void differentNameStartsNewAttempt() {
+        Long teacher = createTeacher("GV tên khác");
+        LinkedTest t = linkedTest(teacher, null, "Tên khác", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        start(t, "Nguyễn An");
+        AttemptSessionResponse other = start(t, "Trần Bình");
+        assertThat(other.resumed()).isFalse();
+        assertThat(testService.attempts(teacher, t.id())).hasSize(2);
+    }
+
+    /** The same name on another test is a different attempt: nothing is resumed across tests. */
+    @org.junit.jupiter.api.Test
+    void sameNameOnOtherTestStartsNewAttempt() {
+        Long teacher = createTeacher("GV hai bài");
+        QuestionResponse q = question(teacher, null, "1 + 1 = ?", "2", "3");
+        LinkedTest first = linkedTest(teacher, null, "Bài 1", 15, null, 1, q);
+        LinkedTest second = linkedTest(teacher, null, "Bài 2", 15, null, 1, q);
+        AttemptSessionResponse firstSession = start(first, "Nguyễn An");
+        AttemptSessionResponse secondSession = start(second, "Nguyễn An");
+        assertThat(secondSession.resumed()).isFalse();
+        assertThat(takingService.session(firstSession.attemptToken()).status()).isEqualTo(TestAttempt.Status.IN_PROGRESS);
+    }
+
+    /** An unfinished attempt of a logged-in student is not taken over by an anonymous link taker with the same name. */
+    @org.junit.jupiter.api.Test
+    void studentAccountAttemptIsNotResumedByLink() {
+        Long teacher = createTeacher("GV tài khoản");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp HV", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] account = createStudentAccount("Nguyễn An");
+        enrollAccount(teacher, account[1], classroom.id());
+        LinkedTest t = linkedTest(teacher, classroom.id(), "Có tài khoản", 15, null, 2, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse studentSession = takingService.startForStudent(account[0], t.id());
+
+        AttemptSessionResponse anonymous = start(t, "Nguyễn An");
+        assertThat(anonymous.resumed()).isFalse();
+        assertThat(takingService.session(studentSession.attemptToken()).status()).isEqualTo(TestAttempt.Status.IN_PROGRESS);
+        assertThat(testService.attempts(teacher, t.id())).hasSize(2);
+    }
+
+    /** A logged-in student who starts again while an attempt is unfinished continues it (resumed = true, no new attempt). */
+    @org.junit.jupiter.api.Test
+    void studentStartResumesUnfinishedAttempt() {
+        Long teacher = createTeacher("GV học viên tiếp");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp tiếp", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] account = createStudentAccount("Lê Hoa");
+        enrollAccount(teacher, account[1], classroom.id());
+        LinkedTest t = linkedTest(teacher, classroom.id(), "HV tiếp", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        takingService.startForStudent(account[0], t.id());
+
+        AttemptSessionResponse again = takingService.startForStudent(account[0], t.id());
+        assertThat(again.resumed()).isTrue();
+        assertThat(testService.attempts(teacher, t.id())).hasSize(1);
+    }
+
+    /** The public entry info carries the server clock so the client can compute the remaining time without trusting its own. */
+    @org.junit.jupiter.api.Test
+    void entryReturnsServerNow() {
+        Long teacher = createTeacher("GV giờ server");
+        LinkedTest t = linkedTest(teacher, null, "Giờ server", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        Instant before = Instant.now();
+        TestEntryResponse entry = takingService.entry(t.token());
+        Instant after = Instant.now();
+        assertThat(entry.serverNow()).isNotNull().isBetween(before.minusSeconds(1), after.plusSeconds(1));
+    }
+
+    /** The public start endpoint reports resumed = true on the second call and never exposes the correct answer. */
+    @org.junit.jupiter.api.Test
+    void publicStartResponseMarksResumeAndHidesCorrectAnswers() throws Exception {
+        Long teacher = createTeacher("GV API tiếp tục");
+        LinkedTest t = linkedTest(teacher, null, "API", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        String body = "{\"passcode\":\"ABC123\",\"takerName\":\"Nguyễn An\"}";
+        mockMvc.perform(post("/api/v1/public/tests/{token}/start", t.token()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resumed").value(false));
+        String second = mockMvc.perform(post("/api/v1/public/tests/{token}/start", t.token()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resumed").value(true))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(second).doesNotContain("\"correct\"").doesNotContain("isCorrect");
+    }
+
+    /** A wrong passcode cannot resume an unfinished attempt; the right passcode still does. */
+    @org.junit.jupiter.api.Test
+    void wrongPasscodeCannotResume() {
+        Long teacher = createTeacher("GV sai mã");
+        LinkedTest t = linkedTest(teacher, null, "Sai mã", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse first = start(t, "Nguyễn An");
+        assertThatThrownBy(() -> takingService.startByLink(t.token(), new StartByLinkRequest("WRONG1", "Nguyễn An")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        AttemptSessionResponse second = start(t, "Nguyễn An");
+        assertThat(second.resumed()).isTrue();
+        assertThat(testService.attempts(teacher, t.id())).hasSize(1);
+        assertThatThrownBy(() -> takingService.session(first.attemptToken()))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    /** Once the test is closed, an unfinished attempt cannot be resumed (400) and no new attempt is created. */
+    @org.junit.jupiter.api.Test
+    void closedTestCannotResume() {
+        Long teacher = createTeacher("GV đề đóng");
+        LinkedTest t = linkedTest(teacher, null, "Đề đóng", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        start(t, "Nguyễn An");
+        exec("update assessment.tests set closes_at = now() - interval '1 minute' where id = ?", t.id());
+        assertThatThrownBy(() -> start(t, "Nguyễn An"))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getMessage()).contains("đã đóng");
+                });
+        assertThat(testService.attempts(teacher, t.id())).hasSize(1);
+    }
+
+    /** Untimed test: an attempt started 4 hours ago is graded and not resumed; one started 1 hour ago is resumed. */
+    @org.junit.jupiter.api.Test
+    void untimedTestResumesOnlyWithinThreeHours() {
+        Long teacher = createTeacher("GV không giờ");
+        LinkedTest old = linkedTest(teacher, null, "Không giờ cũ", null, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse stale = start(old, "Nguyễn An");
+        exec("update assessment.test_attempts set started_at = now() - interval '4 hours' where id = ?", onlyAttemptId(teacher, old.id()));
+        assertThatThrownBy(() -> start(old, "Nguyễn An"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
+        assertThat(takingService.result(stale.attemptToken()).status()).isEqualTo(TestAttempt.Status.GRADED);
+
+        LinkedTest recent = linkedTest(teacher, null, "Không giờ mới", null, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        start(recent, "Nguyễn An");
+        exec("update assessment.test_attempts set started_at = now() - interval '1 hour' where id = ?", onlyAttemptId(teacher, recent.id()));
+        assertThat(start(recent, "Nguyễn An").resumed()).isTrue();
+    }
+
+    /** Exporting the same test again to the same component updates its column; the class keeps exactly one column. */
+    @org.junit.jupiter.api.Test
+    void exportingAgainUpdatesTheSameColumnInsteadOfAddingOne() {
+        Scenario s = twoTakersScenario();
+        ComponentResponse component = gradebookService.createComponent(s.teacher(), s.classId(), new ComponentRequest("Kiểm tra", new BigDecimal("50"), null, 0));
+        testService.match(s.teacher(), attemptIdOf(s.teacher(), s.test().id(), "Nguyễn An"), s.an());
+        var first = testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(component.id(), null, null));
+        assertThat(first.updatedExisting()).isFalse();
+        assertThat(first.exportedScores()).isEqualTo(1);
+
+        testService.match(s.teacher(), attemptIdOf(s.teacher(), s.test().id(), "Trần Bình"), s.binh());
+        var second = testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(component.id(), null, null));
+        assertThat(second.updatedExisting()).isTrue();
+        assertThat(second.gradeItemId()).isEqualTo(first.gradeItemId());
+        assertThat(second.exportedScores()).isEqualTo(2);
+        assertThat(gradeColumnCount(s.test().id(), s.classId())).isEqualTo(1);
+        assertThat(scoreOf(s.teacher(), s.classId(), s.binh(), second.gradeItemId())).isEqualByComparingTo("10");
+    }
+
+    /** A test already holding a column of one component cannot be exported to another component of the same class (409). */
+    @org.junit.jupiter.api.Test
+    void exportToAnotherComponentIsRefusedWithConflict() {
+        Scenario s = twoTakersScenario();
+        ComponentResponse first = gradebookService.createComponent(s.teacher(), s.classId(), new ComponentRequest("Kiểm tra", new BigDecimal("50"), null, 0));
+        ComponentResponse other = gradebookService.createComponent(s.teacher(), s.classId(), new ComponentRequest("Bài tập", new BigDecimal("50"), null, 1));
+        testService.match(s.teacher(), attemptIdOf(s.teacher(), s.test().id(), "Nguyễn An"), s.an());
+        testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(first.id(), null, null));
+
+        assertThatThrownBy(() -> testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(other.id(), null, null)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(gradeColumnCount(s.test().id(), s.classId())).isEqualTo(1);
+    }
+
+    /** After the moved column is soft-deleted, exporting again creates a fresh column instead of updating the deleted one. */
+    @org.junit.jupiter.api.Test
+    void exportAfterDeletingTheColumnCreatesANewOne() {
+        Scenario s = twoTakersScenario();
+        ComponentResponse component = gradebookService.createComponent(s.teacher(), s.classId(), new ComponentRequest("Kiểm tra", new BigDecimal("50"), null, 0));
+        testService.match(s.teacher(), attemptIdOf(s.teacher(), s.test().id(), "Nguyễn An"), s.an());
+        var first = testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(component.id(), null, null));
+        gradebookService.deleteItem(s.teacher(), first.gradeItemId());
+
+        var again = testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(component.id(), null, null));
+        assertThat(again.updatedExisting()).isFalse();
+        assertThat(again.gradeItemId()).isNotEqualTo(first.gradeItemId());
+        assertThat(gradeColumnCount(s.test().id(), s.classId())).isEqualTo(1);
+    }
+
+    /** Correcting the answer key after an export lists the test in exportedTests; exporting again refreshes the column scores. */
+    @org.junit.jupiter.api.Test
+    void regradedScoresAreListedAndRefreshedOnExportAgain() {
+        Scenario s = twoTakersScenario();
+        ComponentResponse component = gradebookService.createComponent(s.teacher(), s.classId(), new ComponentRequest("Kiểm tra", new BigDecimal("50"), null, 0));
+        testService.match(s.teacher(), attemptIdOf(s.teacher(), s.test().id(), "Nguyễn An"), s.an());
+        testService.match(s.teacher(), attemptIdOf(s.teacher(), s.test().id(), "Trần Bình"), s.binh());
+        var first = testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(component.id(), null, null));
+        assertThat(scoreOf(s.teacher(), s.classId(), s.an(), first.gradeItemId())).isEqualByComparingTo("0");
+
+        // the key was "4": fix it to "5", so An (answered 5) becomes right and Bình (answered 4) becomes wrong
+        bankService.setAnswer(s.teacher(), s.question().id(), s.choiceFive());
+        RegradeResponse regrade = testService.regradeQuestion(s.teacher(), s.question().id());
+        assertThat(regrade.changedAttempts()).isEqualTo(2);
+        assertThat(regrade.exportedTests()).extracting("testId").containsExactly(s.test().id());
+
+        var again = testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(component.id(), null, null));
+        assertThat(again.updatedExisting()).isTrue();
+        assertThat(scoreOf(s.teacher(), s.classId(), s.an(), again.gradeItemId())).isEqualByComparingTo("10");
+        assertThat(scoreOf(s.teacher(), s.classId(), s.binh(), again.gradeItemId())).isEqualByComparingTo("0");
+    }
+
+    /** The gradebook-exports endpoint lists the one column that holds the test, with the export time from the audit log. */
+    @org.junit.jupiter.api.Test
+    void gradebookExportsListsTheColumnWithExportTime() {
+        Scenario s = twoTakersScenario();
+        ComponentResponse component = gradebookService.createComponent(s.teacher(), s.classId(), new ComponentRequest("Kiểm tra", new BigDecimal("50"), null, 0));
+        testService.match(s.teacher(), attemptIdOf(s.teacher(), s.test().id(), "Nguyễn An"), s.an());
+        var export = testService.exportToGradebook(s.teacher(), s.test().id(), new ExportToGradebookRequest(component.id(), null, null));
+        entityManager.flush();
+
+        var exports = testService.gradebookExports(s.teacher(), s.test().id());
+        assertThat(exports).hasSize(1);
+        assertThat(exports.getFirst().componentId()).isEqualTo(component.id());
+        assertThat(exports.getFirst().gradeItemId()).isEqualTo(export.gradeItemId());
+        assertThat(exports.getFirst().exportedAt()).isNotNull();
+    }
+
+    /** A link taker whose typed name matches the only student of the assigned class is matched automatically (case, spaces ignored). */
+    @org.junit.jupiter.api.Test
+    void uniqueNameOfAssignedClassIsAutoMatched() throws Exception {
+        Long teacher = createTeacher("GV tự ghép");
+        ClassDetailResponse classroom = createClass(teacher, "Toán 9", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        Long student = createManagedStudent(teacher, "Hoàng Nam", classroom.id());
+        LinkedTest test = linkedTest(teacher, classroom.id(), "Tự ghép", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(test, "  hoàng   NAM ", "2");
+
+        Long attempt = onlyAttemptId(teacher, test.id());
+        assertThat(matchedStudentOf(attempt)).isEqualTo(student);
+        assertThat(matchedByOf(attempt)).isNull();
+        var summary = testService.attempts(teacher, test.id()).getFirst();
+        assertThat(summary.autoMatched()).isTrue();
+        assertThat(summary.studentName()).isEqualTo("Hoàng Nam");
+    }
+
+    /** A name typed in decomposed Unicode form (NFD) is still matched to the student. */
+    @org.junit.jupiter.api.Test
+    void decomposedUnicodeNameIsAutoMatched() throws Exception {
+        Long teacher = createTeacher("GV NFD");
+        ClassDetailResponse classroom = createClass(teacher, "Toán 9", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        Long student = createManagedStudent(teacher, "Hoàng Nam", classroom.id());
+        LinkedTest test = linkedTest(teacher, classroom.id(), "NFD", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        String nfd = java.text.Normalizer.normalize("Hoàng Nam", java.text.Normalizer.Form.NFD);
+        submitAnswer(test, nfd, "2");
+
+        assertThat(matchedStudentOf(onlyAttemptId(teacher, test.id()))).isEqualTo(student);
+    }
+
+    /** Two students of the assigned class share the typed name: the attempt stays unmatched for the teacher to decide. */
+    @org.junit.jupiter.api.Test
+    void duplicateNameInClassIsNotAutoMatched() throws Exception {
+        Long teacher = createTeacher("GV trùng tên");
+        ClassDetailResponse classroom = createClass(teacher, "Toán 9", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        createManagedStudent(teacher, "Minh Anh", classroom.id());
+        createManagedStudent(teacher, "Minh Anh", classroom.id());
+        LinkedTest test = linkedTest(teacher, classroom.id(), "Trùng", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(test, "Minh Anh", "2");
+
+        Long attempt = attemptIdOf(teacher, test.id(), "Minh Anh");
+        assertThat(matchedStudentOf(attempt)).isNull();
+        assertThat(testService.attempts(teacher, test.id()).getFirst().autoMatched()).isFalse();
+    }
+
+    /** A free link test (not given to any class) never auto-matches, even when the teacher has a student with that name elsewhere. */
+    @org.junit.jupiter.api.Test
+    void freeLinkTestNeverAutoMatches() throws Exception {
+        Long teacher = createTeacher("GV link tự do");
+        ClassDetailResponse other = createClass(teacher, "Toán khác", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        createManagedStudent(teacher, "Hoàng Nam", other.id());
+        LinkedTest test = linkedTest(teacher, null, "Link tự do", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(test, "Hoàng Nam", "2");
+
+        assertThat(matchedStudentOf(attemptIdOf(teacher, test.id(), "Hoàng Nam"))).isNull();
+    }
+
+    /** An attempt auto-finished by the timeout job (overdue, never submitted by the taker) is matched too. */
+    @org.junit.jupiter.api.Test
+    void overdueAttemptIsAutoMatchedWhenSubmittedByJob() {
+        Long teacher = createTeacher("GV hết giờ");
+        ClassDetailResponse classroom = createClass(teacher, "Toán 9", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        Long student = createManagedStudent(teacher, "Hoàng Nam", classroom.id());
+        LinkedTest test = linkedTest(teacher, classroom.id(), "Hết giờ", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        start(test, "Hoàng Nam");
+        exec("update assessment.test_attempts set deadline_at = now() - interval '1 hour' where id = ?", onlyAttemptId(teacher, test.id()));
+
+        takingService.submitExpired();
+        assertThat(matchedStudentOf(onlyAttemptId(teacher, test.id()))).isEqualTo(student);
+    }
+
+    /** A manual match by the teacher is never overwritten by auto-match, which reports zero matched. */
+    @org.junit.jupiter.api.Test
+    void manualMatchIsKeptByAutoMatch() throws Exception {
+        Long teacher = createTeacher("GV ghép tay");
+        ClassDetailResponse classroom = createClass(teacher, "Toán 9", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        createManagedStudent(teacher, "Hoàng Nam", classroom.id());
+        Long lan = createManagedStudent(teacher, "Lan", classroom.id());
+        LinkedTest test = linkedTest(teacher, classroom.id(), "Ghép tay", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(test, "Hoàng Nam", "2");
+        Long attempt = attemptIdOf(teacher, test.id(), "Hoàng Nam");
+        testService.match(teacher, attempt, lan);
+
+        var result = testService.autoMatchAttempts(teacher, test.id());
+        assertThat(result.matched()).isZero();
+        assertThat(matchedStudentOf(attempt)).isEqualTo(lan);
+        assertThat(matchedByOf(attempt)).isEqualTo(teacher);
+    }
+
+    /** The auto-match endpoint re-tries unlinked attempts and reports matched and unmatched counts. */
+    @org.junit.jupiter.api.Test
+    void autoMatchEndpointRetriesUnlinkedAttempts() throws Exception {
+        Long teacher = createTeacher("GV chạy lại");
+        ClassDetailResponse classroom = createClass(teacher, "Toán 9", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        Long student = createManagedStudent(teacher, "Hoàng Nam", classroom.id());
+        LinkedTest test = linkedTest(teacher, classroom.id(), "Chạy lại", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(test, "Hoàng Nam", "2");
+        submitAnswer(test, "Người Lạ", "2");
+        Long attempt = attemptIdOf(teacher, test.id(), "Hoàng Nam");
+        // created before the feature existed: clear the automatic link
+        exec("update assessment.test_attempts set matched_student_id = null, matched_by_user_id = null where id = ?", attempt);
+
+        mockMvc.perform(post("/api/v1/teacher/tests/{id}/attempts/auto-match", test.id()).header("Authorization", bearer(teacher, UserRole.TEACHER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matched").value(1))
+                .andExpect(jsonPath("$.unmatched").value(1));
+        assertThat(matchedStudentOf(attempt)).isEqualTo(student);
+    }
+
+    /** Another teacher gets 404 from both new endpoints on this test, and its attempts stay unchanged. */
+    @org.junit.jupiter.api.Test
+    void otherTeacherGets404OnGradebookExportsAndAutoMatch() throws Exception {
+        Long teacherA = createTeacher("GV A");
+        Long teacherB = createTeacher("GV B");
+        ClassDetailResponse classroom = createClass(teacherA, "Toán A", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        Long studentA = createManagedStudent(teacherA, "Hoàng Nam", classroom.id());
+        LinkedTest test = linkedTest(teacherA, classroom.id(), "Bài A", 15, null, 1, question(teacherA, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(test, "Hoàng Nam", "2");
+        Long attempt = onlyAttemptId(teacherA, test.id());
+        assertThat(matchedStudentOf(attempt)).isEqualTo(studentA); // auto-matched by teacher A
+        String tokenB = bearer(teacherB, UserRole.TEACHER);
+
+        mockMvc.perform(post("/api/v1/teacher/tests/{id}/attempts/auto-match", test.id()).header("Authorization", tokenB))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/teacher/tests/{id}/gradebook-exports", test.id()).header("Authorization", tokenB))
+                .andExpect(status().isNotFound());
+        assertThat(matchedStudentOf(attempt)).isEqualTo(studentA);
+        mockMvc.perform(get("/api/v1/teacher/tests/{id}/gradebook-exports", test.id())
+                        .header("Authorization", bearer(teacherA, UserRole.TEACHER)))
+                .andExpect(status().isOk());
+    }
+
+    /** A student of another teacher with the same name, outside the test's class, is never matched to the attempt. */
+    @org.junit.jupiter.api.Test
+    void sameNameStudentOfOtherTeacherIsNotMatched() throws Exception {
+        Long teacherA = createTeacher("GV A tên");
+        Long teacherB = createTeacher("GV B tên");
+        ClassDetailResponse classA = createClass(teacherA, "Toán A", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        ClassDetailResponse classB = createClass(teacherB, "Toán B", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        createManagedStudent(teacherA, "An", classA.id());
+        createManagedStudent(teacherB, "Hoàng Nam", classB.id());
+        LinkedTest test = linkedTest(teacherA, classA.id(), "Bài A tên", 15, null, 1, question(teacherA, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(test, "Hoàng Nam", "2");
+
+        assertThat(matchedStudentOf(attemptIdOf(teacherA, test.id(), "Hoàng Nam"))).isNull();
+    }
+
+    /** Two teachers' students and a test with class-assigned takers: helper record for the export scenarios. */
+    private record Scenario(Long teacher, Long classId, Long an, Long binh, QuestionResponse question, Long choiceFive, LinkedTest test) {
+    }
+
+    /**
+     * Teacher with class students "An" and "Bình", one question "2 + 2 = ?" (correct "4") given to the class, and two
+     * takers who submitted: "Nguyễn An" answered 5 (wrong), "Trần Bình" answered 4 (right). Not yet matched or exported.
+     */
+    private Scenario twoTakersScenario() {
+        Long teacher = createTeacher("GV chuyển điểm");
+        ClassDetailResponse classroom = createClass(teacher, "Toán 8", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        Long an = createManagedStudent(teacher, "An", classroom.id());
+        Long binh = createManagedStudent(teacher, "Bình", classroom.id());
+        QuestionResponse question = question(teacher, null, "2 + 2 = ?", "4", "5");
+        LinkedTest test = linkedTest(teacher, classroom.id(), "Kiểm tra 1", 15, null, 1, question);
+        AttemptSessionResponse wrong = submitAnswer(test, "Nguyễn An", "5");
+        submitAnswer(test, "Trần Bình", "4");
+        Long choiceFive = choiceId(wrong.questions().getFirst(), "5");
+        return new Scenario(teacher, classroom.id(), an, binh, question, choiceFive, test);
+    }
+
+    /** Starts a link attempt with the given typed name, answers the first question with the given text and submits it. */
+    private AttemptSessionResponse submitAnswer(LinkedTest test, String name, String answerText) {
+        AttemptSessionResponse session = start(test, name);
+        answer(session, session.questions().getFirst(), answerText);
+        takingService.submit(session.attemptToken());
+        return session;
+    }
+
+    /** Id of the attempt of the test whose taker name matches (trimmed, case-insensitive), from the teacher's view. */
+    private Long attemptIdOf(Long teacher, Long testId, String takerName) {
+        return testService.attempts(teacher, testId).stream()
+                .filter(a -> a.takerName().strip().equalsIgnoreCase(takerName.strip()))
+                .findFirst().orElseThrow().id();
+    }
+
+    /** Matched student id of an attempt read straight from the table (flushes pending JPA writes first). */
+    private Long matchedStudentOf(Long attemptId) {
+        entityManager.flush();
+        return jdbc.sql("select matched_student_id from assessment.test_attempts where id = ?").params(attemptId)
+                .query(Long.class).optional().orElse(null);
+    }
+
+    /** Id of the teacher who matched the attempt by hand, or null for an automatic (or no) match. */
+    private Long matchedByOf(Long attemptId) {
+        entityManager.flush();
+        return jdbc.sql("select matched_by_user_id from assessment.test_attempts where id = ?").params(attemptId)
+                .query(Long.class).optional().orElse(null);
+    }
+
+    /** Number of active gradebook columns that hold the test in the class. */
+    private long gradeColumnCount(Long testId, Long classId) {
+        entityManager.flush();
+        return jdbc.sql("select count(*) from grading.grade_items where source_test_id = ? and class_id = ? and deleted_at is null")
+                .params(testId, classId).query(Long.class).single();
+    }
+
+    /** Score of a student in a gradebook column of the class, read from the gradebook view. */
+    private BigDecimal scoreOf(Long teacher, Long classId, Long studentId, Long gradeItemId) {
+        return gradebookService.gradebook(teacher, classId).rows().stream()
+                .filter(r -> r.studentId().equals(studentId))
+                .findFirst().orElseThrow().scores().get(gradeItemId);
+    }
+
+    /** Test link handle: test id and the raw link token taken from the share URL. */
+    private record LinkedTest(Long id, String token) {
+    }
+
+    /** Publishes a test (given class or none, timing, attempt limit) with a passcode link "ABC123"; returns its id and token. */
+    private LinkedTest linkedTest(Long teacher, Long classId, String title, Integer duration, Instant closesAt, int maxAttempts,
+                                  QuestionResponse... questions) {
+        List<TestQuestionItem> items = java.util.Arrays.stream(questions).map(q -> new TestQuestionItem(q.id(), null)).toList();
+        TestDetailResponse test = testService.saveTest(teacher, null, new TestRequest(title, null, classId, duration, null, closesAt,
+                false, maxAttempts, Test.ResultVisibility.SCORE_ONLY, null, false, false, null, items, null, true));
+        CreatedShareLinkResponse link = testService.createShareLink(teacher, test.summary().id(), new CreateShareLinkRequest("ABC123"));
+        return new LinkedTest(test.summary().id(), link.url().substring(link.url().lastIndexOf('/') + 1));
+    }
+
+    /** Starts a link attempt with the passcode "ABC123" and the given typed name. */
+    private AttemptSessionResponse start(LinkedTest test, String name) {
+        return takingService.startByLink(test.token(), new StartByLinkRequest("ABC123", name));
+    }
+
+    /** Id of the only attempt of the test (the teacher's view). */
+    private Long onlyAttemptId(Long teacher, Long testId) {
+        return testService.attempts(teacher, testId).getFirst().id();
+    }
+
+    /** Id of the choice whose text matches, within a question of the taking session. */
+    private static Long choiceId(TakeQuestion question, String text) {
+        return question.choices().stream().filter(c -> c.content().equals(text)).findFirst().orElseThrow().id();
+    }
+
+    /** Runs a raw SQL update that ages a row (deadline or start time), then flushes and clears so later reads see it. */
+    private void exec(String sql, Object... params) {
+        jdbc.sql(sql).params(params).update();
+        entityManager.flush();
+        entityManager.clear();
+    }
+
     /** Single-choice question whose first listed text is the correct one. */
     private QuestionResponse question(Long teacher, Long partition, String content, String correct, String... wrong) {
         List<ChoiceRequest> choices = new java.util.ArrayList<>();
@@ -608,6 +1157,193 @@ class AssessmentTest extends IntegrationTest {
         mockMvc.perform(multipart("/api/v1/teacher/questions/extract-text").file(file)
                         .header("Authorization", bearer(teacher, UserRole.TEACHER)))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** A class test before any attempt: the student's row carries score policy, question count, limits and no resume. */
+    @org.junit.jupiter.api.Test
+    void studentListShowsPolicyQuestionCountAndNoResumeBeforeStart() throws Exception {
+        Long teacher = createTeacher("GV HV 1");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp 9A", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] student = createStudentAccount("Trần Lan");
+        enrollAccount(teacher, student[1], classroom.id());
+        TestDetailResponse test = classTest(teacher, classroom.id(), "Bài LATEST", 2, Test.ScorePolicy.LATEST, threeQuestions(teacher));
+
+        StudentTestResponse row = rowOf(takingService.studentTests(student[0]), test.summary().id());
+        assertThat(row.scorePolicy()).isEqualTo(Test.ScorePolicy.LATEST);
+        assertThat(row.questionCount()).isEqualTo(3);
+        assertThat(row.maxAttempts()).isEqualTo(2);
+        assertThat(row.attemptsUsed()).isZero();
+        assertThat(row.resumable()).isFalse();
+        assertThat(row.canStart()).isTrue();
+        mockMvc.perform(get("/api/v1/student/tests").header("Authorization", bearer(student[0], UserRole.STUDENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].scorePolicy").value("LATEST"))
+                .andExpect(jsonPath("$[0].questionCount").value(3))
+                .andExpect(jsonPath("$[0].resumable").value(false));
+    }
+
+    /** A started but unfinished attempt makes the row resumable and still allows starting (continue) again. */
+    @org.junit.jupiter.api.Test
+    void unfinishedAttemptIsResumable() {
+        Long teacher = createTeacher("GV HV 2");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp 9B", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] student = createStudentAccount("Phạm Minh");
+        enrollAccount(teacher, student[1], classroom.id());
+        TestDetailResponse test = classTest(teacher, classroom.id(), "Bài dở", 2, Test.ScorePolicy.HIGHEST, threeQuestions(teacher));
+        takingService.startForStudent(student[0], test.summary().id());
+
+        StudentTestResponse row = rowOf(takingService.studentTests(student[0]), test.summary().id());
+        assertThat(row.resumable()).isTrue();
+        assertThat(row.lastStatus()).isEqualTo(TestAttempt.Status.IN_PROGRESS);
+        assertThat(row.canStart()).isTrue();
+        assertThat(row.attemptsUsed()).isEqualTo(1);
+    }
+
+    /** An unfinished attempt past its deadline is not resumable; with one attempt allowed it counts as used, so no start. */
+    @org.junit.jupiter.api.Test
+    void overdueUnfinishedAttemptIsNotResumableAndUsesTheLastAttempt() {
+        Long teacher = createTeacher("GV HV 3");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp 9C", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] student = createStudentAccount("Đỗ Hương");
+        enrollAccount(teacher, student[1], classroom.id());
+        TestDetailResponse test = classTest(teacher, classroom.id(), "Quá hạn 1 lượt", 1, Test.ScorePolicy.HIGHEST, threeQuestions(teacher));
+        takingService.startForStudent(student[0], test.summary().id());
+        exec("update assessment.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?",
+                onlyAttemptId(teacher, test.summary().id()));
+
+        StudentTestResponse row = rowOf(takingService.studentTests(student[0]), test.summary().id());
+        assertThat(row.resumable()).isFalse();
+        assertThat(row.canStart()).isFalse();
+        assertThat(row.attemptsUsed()).isEqualTo(1);
+        assertThatThrownBy(() -> takingService.startForStudent(student[0], test.summary().id())).isInstanceOf(ApiException.class);
+    }
+
+    /** With two attempts allowed, an overdue unfinished attempt is not resumed: the row can start and the start creates a new attempt. */
+    @org.junit.jupiter.api.Test
+    void overdueUnfinishedAttemptAllowsNewAttemptWhenMoreAllowed() {
+        Long teacher = createTeacher("GV HV 4");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp 9D", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] student = createStudentAccount("Vũ Đức");
+        enrollAccount(teacher, student[1], classroom.id());
+        TestDetailResponse test = classTest(teacher, classroom.id(), "Quá hạn 2 lượt", 2, Test.ScorePolicy.HIGHEST, threeQuestions(teacher));
+        AttemptSessionResponse first = takingService.startForStudent(student[0], test.summary().id());
+        exec("update assessment.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?",
+                onlyAttemptId(teacher, test.summary().id()));
+
+        StudentTestResponse row = rowOf(takingService.studentTests(student[0]), test.summary().id());
+        assertThat(row.resumable()).isFalse();
+        assertThat(row.canStart()).isTrue();
+
+        AttemptSessionResponse fresh = takingService.startForStudent(student[0], test.summary().id());
+        assertThat(fresh.resumed()).isFalse();
+        assertThat(fresh.attemptToken()).isNotEqualTo(first.attemptToken());
+        assertThat(takingService.result(first.attemptToken()).status()).isEqualTo(TestAttempt.Status.GRADED);
+        assertThat(testService.attempts(teacher, test.summary().id())).hasSize(2);
+    }
+
+    /** A submitted attempt shows as GRADED with the full score out of 10, is not resumable, and a second attempt is still allowed. */
+    @org.junit.jupiter.api.Test
+    void submittedAttemptShowsScoreAndAllowsSecondAttempt() {
+        Long teacher = createTeacher("GV HV 5");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp 9E", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] student = createStudentAccount("Ngô Bảo");
+        enrollAccount(teacher, student[1], classroom.id());
+        TestDetailResponse test = classTest(teacher, classroom.id(), "Nộp rồi", 2, Test.ScorePolicy.LATEST, threeQuestions(teacher));
+        AttemptSessionResponse session = takingService.startForStudent(student[0], test.summary().id());
+        answerAllCorrect(session);
+        takingService.submit(session.attemptToken());
+
+        StudentTestResponse row = rowOf(takingService.studentTests(student[0]), test.summary().id());
+        assertThat(row.attemptsUsed()).isEqualTo(1);
+        assertThat(row.lastStatus()).isEqualTo(TestAttempt.Status.GRADED);
+        assertThat(row.lastScoreOutOf10()).isEqualByComparingTo("10.00");
+        assertThat(row.resumable()).isFalse();
+        assertThat(row.canStart()).isTrue();
+    }
+
+    /** Once the attempts are used up (submitted, limit 1), the row cannot start and the start endpoint refuses with 400. */
+    @org.junit.jupiter.api.Test
+    void usedUpAttemptsCannotStartAgain() throws Exception {
+        Long teacher = createTeacher("GV HV 6");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp 9G", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] student = createStudentAccount("Mai Anh");
+        enrollAccount(teacher, student[1], classroom.id());
+        TestDetailResponse test = classTest(teacher, classroom.id(), "Hết lượt", 1, Test.ScorePolicy.HIGHEST, threeQuestions(teacher));
+        AttemptSessionResponse session = takingService.startForStudent(student[0], test.summary().id());
+        answerAllCorrect(session);
+        takingService.submit(session.attemptToken());
+
+        StudentTestResponse row = rowOf(takingService.studentTests(student[0]), test.summary().id());
+        assertThat(row.canStart()).isFalse();
+        assertThat(row.resumable()).isFalse();
+        mockMvc.perform(post("/api/v1/student/tests/{id}/start", test.summary().id())
+                        .header("Authorization", bearer(student[0], UserRole.STUDENT)))
+                .andExpect(status().isBadRequest());
+    }
+
+    /** Tenant: a student who is not in the class neither sees the test in the list nor can start it (404); the other student's attempt result is 404. */
+    @org.junit.jupiter.api.Test
+    void studentOutsideTheClassSeesAndStartsNothing() throws Exception {
+        Long teacher = createTeacher("GV HV tenant");
+        ClassDetailResponse classroom = createClass(teacher, "Lớp kín", FeeModel.MONTHLY, 1, LocalDate.now());
+        Long[] member = createStudentAccount("Thành viên lớp");
+        Long[] outsider = createStudentAccount("Ngoài lớp");
+        enrollAccount(teacher, member[1], classroom.id());
+        TestDetailResponse test = classTest(teacher, classroom.id(), "Chỉ lớp kín", 2, Test.ScorePolicy.HIGHEST, threeQuestions(teacher));
+        AttemptSessionResponse session = takingService.startForStudent(member[0], test.summary().id());
+        answerAllCorrect(session);
+        Long memberAttempt = onlyAttemptId(teacher, test.summary().id());
+
+        assertThat(takingService.studentTests(outsider[0])).isEmpty();
+        assertThat(takingService.studentTests(member[0])).extracting(StudentTestResponse::testId).containsExactly(test.summary().id());
+        mockMvc.perform(get("/api/v1/student/tests").header("Authorization", bearer(outsider[0], UserRole.STUDENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(post("/api/v1/student/tests/{id}/start", test.summary().id())
+                        .header("Authorization", bearer(outsider[0], UserRole.STUDENT)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/student/test-attempts/{id}/result", memberAttempt)
+                        .header("Authorization", bearer(outsider[0], UserRole.STUDENT)))
+                .andExpect(status().isNotFound());
+    }
+
+    /** Only students of the class can see the test; the list endpoint rejects a teacher token and requires login. */
+    @org.junit.jupiter.api.Test
+    void studentEndpointsRequireStudentRoleAndLogin() throws Exception {
+        Long teacher = createTeacher("GV HV role");
+        mockMvc.perform(get("/api/v1/student/tests"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/student/tests").header("Authorization", bearer(teacher, UserRole.TEACHER)))
+                .andExpect(status().isForbidden());
+    }
+
+    /** Test settings for a class-only test with the given score policy and attempt limit; each question is worth 2 points. */
+    private TestDetailResponse classTest(Long teacher, Long classId, String title, int maxAttempts, Test.ScorePolicy policy,
+                                         QuestionResponse... questions) {
+        List<TestQuestionItem> items = java.util.Arrays.stream(questions).map(q -> new TestQuestionItem(q.id(), new BigDecimal("2"))).toList();
+        return testService.saveTest(teacher, null, new TestRequest(title, null, classId, 15, null, null, true, maxAttempts,
+                Test.ResultVisibility.SCORE_ONLY, null, false, false, policy, items, null, true));
+    }
+
+    /** Three single-choice questions whose correct answers are known to {@link #answerAllCorrect}. */
+    private QuestionResponse[] threeQuestions(Long teacher) {
+        return new QuestionResponse[]{
+                question(teacher, null, "2 + 2 = ?", "4", "3", "5"),
+                question(teacher, null, "3 × 3 = ?", "9", "6", "12"),
+                question(teacher, null, "10 : 2 = ?", "5", "2", "8")};
+    }
+
+    /** Answers every question of the session with its correct choice and leaves the attempt unsubmitted. */
+    private void answerAllCorrect(AttemptSessionResponse session) {
+        java.util.Map<String, String> correct = java.util.Map.of("2 + 2 = ?", "4", "3 × 3 = ?", "9", "10 : 2 = ?", "5");
+        for (TakeQuestion q : session.questions()) {
+            answer(session, q, correct.get(q.content()));
+        }
+    }
+
+    /** The row of the given test in a student's list; fails when the test is not listed. */
+    private static StudentTestResponse rowOf(List<StudentTestResponse> rows, Long testId) {
+        return rows.stream().filter(r -> r.testId().equals(testId)).findFirst().orElseThrow();
     }
 
     /** Filter on a partition (null = all) with sub-partitions, optionally only questions missing their answer key. */

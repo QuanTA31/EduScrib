@@ -6,6 +6,8 @@ eduscrib:
     email: ${ADMIN_EMAIL:admin@eduscrib.local}
     initial-password: ${ADMIN_INITIAL_PASSWORD:Admin@123}
     force-password-change: false
+    # Demo admin signs in without 2FA; set true (or EDUSCRIB_ADMIN_REQUIRETWOFACTOR=true) to try the prod flow
+    require-two-factor: false
   # Demo account that receives subscription payments (VietQR); set BILLING_* env vars for a real one.
   billing:
     bank-bin: ${BILLING_BANK_BIN:970418}

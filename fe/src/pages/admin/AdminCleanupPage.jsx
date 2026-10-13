@@ -1,16 +1,18 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { FlaskConical, ScanSearch, UserX } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader.jsx'
 import Button from '../../components/ui/Button.jsx'
 import Badge from '../../components/ui/Badge.jsx'
 import Modal from '../../components/ui/Modal.jsx'
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx'
 import Tabs from '../../components/ui/Tabs.jsx'
 import DeletionRequestsPanel from '../../features/admin/components/DeletionRequestsPanel.jsx'
 import { Card, CardBody } from '../../components/ui/Card.jsx'
 import { Checkbox } from '../../components/ui/Field.jsx'
 import DataTable from '../../components/ui/DataTable.jsx'
-import { EmptyState, QueryState, Skeleton } from '../../components/ui/Feedback.jsx'
+import { EmptyState, QueryState, Skeleton, Spinner } from '../../components/ui/Feedback.jsx'
 import { Reveal } from '../../components/ui/Reveal.jsx'
 import {
   useApproveCleanup,
@@ -128,6 +130,35 @@ function CleanupPreviewModal({ open, onClose }) {
   )
 }
 
+/** Confirms "Quét ngay" with a live dry-run summary (accounts to flag / warn); a failed preview does not block the scan. */
+function ScanConfirmDialog({ open, onClose, onConfirm, pending }) {
+  const preview = useCleanupPreview(open)
+  let summary
+  if (preview.isPending) {
+    summary = (
+      <span className="flex items-center gap-2">
+        <Spinner /> Đang tính số tài khoản bị ảnh hưởng…
+      </span>
+    )
+  } else if (preview.isError) {
+    summary = 'Không tải được bản xem trước; bạn vẫn có thể quét.'
+  } else {
+    summary = `Sẽ đánh dấu ${preview.data.wouldFlag.length} tài khoản không hoạt động và gửi email cảnh báo ${preview.data.wouldWarn} tài khoản.`
+  }
+  return (
+    <ConfirmDialog
+      open={open}
+      onClose={onClose}
+      onConfirm={onConfirm}
+      title="Quét tài khoản không hoạt động"
+      description={summary}
+      confirmLabel="Quét ngay"
+      tone="primary"
+      pending={pending}
+    />
+  )
+}
+
 /** Module Z: inactive accounts (12 months) → warning → admin approval after 30 days → soft delete → purge after 30 days. */
 export default function AdminCleanupPage() {
   const [includeClosed, setIncludeClosed] = useState(false)
@@ -138,7 +169,11 @@ export default function AdminCleanupPage() {
   const restore = useRestoreAccount()
   const [now] = useState(() => Date.now())
   const [previewing, setPreviewing] = useState(false)
-  const [tab, setTab] = useState('inactive')
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'requests' ? 'requests' : 'inactive'
+  const setTab = (value) => setParams(value === 'requests' ? { tab: 'requests' } : {}, { replace: true })
+  const [scanning, setScanning] = useState(false)
+  const [approving, setApproving] = useState(null)
   return (
     <>
       <PageHeader
@@ -151,17 +186,7 @@ export default function AdminCleanupPage() {
             <Button variant="secondary" size="sm" onClick={() => setPreviewing(true)}>
               <FlaskConical className="size-4" strokeWidth={1.5} /> Chạy thử
             </Button>
-            <Button
-              variant="solid"
-              size="sm"
-              disabled={scan.isPending}
-              onClick={() =>
-                scan.mutate(null, {
-                  onSuccess: (r) => toast.success(`Đánh dấu ${r.flagged}, gửi cảnh báo ${r.warned} tài khoản`),
-                  onError: fail,
-                })
-              }
-            >
+            <Button variant="solid" size="sm" disabled={scan.isPending} onClick={() => setScanning(true)}>
               <ScanSearch className="size-4" strokeWidth={1.5} /> Quét ngay
             </Button>
           </>
@@ -246,10 +271,7 @@ export default function AdminCleanupPage() {
                               variant="danger-ghost"
                               size="xs"
                               disabled={new Date(c.approvableFrom).getTime() > now}
-                              onClick={() =>
-                                window.confirm(`Xoá mềm tài khoản ${c.email ?? c.username}? Có thể khôi phục trong 30 ngày.`) &&
-                                approve.mutate(c.id, { onSuccess: () => toast.success('Đã xoá mềm tài khoản'), onError: fail })
-                              }
+                              onClick={() => setApproving(c)}
                             >
                               Duyệt xoá
                             </Button>
@@ -274,6 +296,31 @@ export default function AdminCleanupPage() {
         </Reveal>
       )}
       <CleanupPreviewModal open={previewing} onClose={() => setPreviewing(false)} />
+      <ScanConfirmDialog
+        open={scanning}
+        pending={scan.isPending}
+        onClose={() => setScanning(false)}
+        onConfirm={() =>
+          scan.mutate(null, {
+            onSuccess: (r) => (toast.success(`Đánh dấu ${r.flagged}, gửi cảnh báo ${r.warned} tài khoản`), setScanning(false)),
+            onError: fail,
+          })
+        }
+      />
+      <ConfirmDialog
+        open={approving != null}
+        onClose={() => setApproving(null)}
+        title="Duyệt xoá tài khoản"
+        description={`Xoá mềm tài khoản ${approving?.email ?? approving?.username ?? ''}? Có thể khôi phục trong 30 ngày.`}
+        confirmLabel="Duyệt xoá"
+        pending={approve.isPending}
+        onConfirm={() =>
+          approve.mutate(approving.id, {
+            onSuccess: () => (toast.success('Đã xoá mềm tài khoản'), setApproving(null)),
+            onError: fail,
+          })
+        }
+      />
     </>
   )
 }

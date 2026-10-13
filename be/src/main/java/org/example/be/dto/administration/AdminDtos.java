@@ -65,7 +65,8 @@ public final class AdminDtos {
     public record AdminOverviewResponse(long teacherCount, long studentCount, long classCount, long newFeedbackCount,
                                         Map<String, Long> subscribersByPlan, List<DailyCount> signupsLast30Days,
                                         List<MonthlyRevenue> revenueLast6Months, long pendingPaymentCount,
-                                        long pendingPaymentAmount) {
+                                        long pendingPaymentAmount, long openDeletionRequestCount,
+                                        long urgentDeletionRequestCount, Instant nextDeletionDueAt) {
     }
 
     /** Confirmed plan payments and new teacher accounts of one month (yyyy-MM). */
@@ -120,7 +121,7 @@ public final class AdminDtos {
     /** A personal data deletion request; user fields are filled for the admin only. */
     public record DeletionRequestResponse(Long id, PersonalDataDeletionRequest.Status status, String reason, String adminNote,
                                           Instant createdAt, Instant processedAt, Long userId, UserRole role,
-                                          String displayName, String login) {
+                                          String displayName, String login, Instant dueAt) {
     }
 
     /** An account the next scan would flag. */

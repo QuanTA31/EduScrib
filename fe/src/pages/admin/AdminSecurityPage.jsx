@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { KeyRound, ShieldCheck, ShieldOff } from 'lucide-react'
+import { AlertTriangle, KeyRound, ShieldCheck, ShieldOff } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader.jsx'
 import Button from '../../components/ui/Button.jsx'
 import Badge from '../../components/ui/Badge.jsx'
@@ -24,6 +24,7 @@ export default function AdminSecurityPage() {
   const [code, setCode] = useState('')
   const [recovery, setRecovery] = useState(null)
   const enabled = user?.twoFactorEnabled
+  const mandatory = user?.twoFactorMandatory
 
   return (
     <>
@@ -31,8 +32,26 @@ export default function AdminSecurityPage() {
         icon={KeyRound}
         eyebrow="Tài khoản quản trị"
         title="Bảo mật & xác thực 2 lớp"
-        description="Tài khoản quản trị duy nhất nên bật xác thực 2 lớp bằng ứng dụng Google Authenticator, Microsoft Authenticator hoặc tương tự."
+        description={
+          mandatory
+            ? 'Tài khoản quản trị bắt buộc bật xác thực 2 lớp bằng ứng dụng Google Authenticator, Microsoft Authenticator hoặc tương tự.'
+            : 'Tài khoản quản trị duy nhất nên bật xác thực 2 lớp bằng ứng dụng Google Authenticator, Microsoft Authenticator hoặc tương tự.'
+        }
       />
+      {mandatory && !enabled && (
+        <Reveal variant="app" className="mb-5">
+          <div role="alert" className="surface flex items-start gap-3 rounded-2xl border-l-4 border-l-warning p-4 md:px-5">
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" strokeWidth={2} aria-hidden="true" />
+            <div className="min-w-0 text-sm">
+              <p className="font-semibold text-ink">Bắt buộc bật xác thực 2 lớp trước khi dùng trang quản trị</p>
+              <p className="mt-1 text-ink-muted">
+                Thiết lập bằng ứng dụng xác thực trên điện thoại, rồi lưu 8 mã khôi phục ở nơi an toàn — đó là cách duy nhất vào lại
+                tài khoản khi mất điện thoại.
+              </p>
+            </div>
+          </div>
+        </Reveal>
+      )}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Reveal variant="app">
           <Card>
@@ -62,6 +81,11 @@ export default function AdminSecurityPage() {
                     Đã lưu
                   </Button>
                 </>
+              ) : enabled && mandatory ? (
+                <p className="text-ink-muted">
+                  Mỗi lần đăng nhập cần thêm mã 6 số từ ứng dụng (hoặc một mã khôi phục). Hệ thống bắt buộc xác thực 2 lớp cho tài khoản
+                  quản trị nên không thể tắt.
+                </p>
               ) : enabled ? (
                 <>
                   <p className="text-ink-muted">
@@ -147,7 +171,11 @@ export default function AdminSecurityPage() {
           <Card>
             <CardHeader title="Mật khẩu" />
             <CardBody className="flex flex-col gap-3 text-sm text-ink-muted">
-              <p>Tài khoản quản trị không thể bị xoá hay khoá. Hãy dùng mật khẩu dài, không dùng lại ở nơi khác.</p>
+              <p>
+                Tài khoản quản trị không thể bị xoá hay khoá hẳn, nhưng nhập sai mật khẩu hoặc mã xác thực 5 lần liên tiếp sẽ tạm khoá 15
+                phút. Hãy dùng mật khẩu dài, không dùng lại ở nơi khác.
+              </p>
+              <p>Quên mật khẩu: không đặt lại qua email được — khôi phục trên máy chủ bằng biến ADMIN_RESET_PASSWORD.</p>
               <Button variant="secondary" size="sm" to="/change-password">
                 Đổi mật khẩu
               </Button>

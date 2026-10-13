@@ -245,6 +245,7 @@ public class GradebookService {
             throw ApiException.badRequest("Lớp đã có đầu điểm chuyên cần");
         }
         componentRepository.save(component);
+        hideFinalIfPublished(teacherId, classId); // a new component starts unpublished
         if (component.getSourceType() == GradeComponent.SourceType.ATTENDANCE) {
             return toComponent(component, List.of()); // scored from attendance, no columns
         }
@@ -288,13 +289,19 @@ public class GradebookService {
         itemRepository.findByComponentIdAndDeletedAtIsNull(componentId).forEach(i -> i.setDeletedAt(now));
     }
 
-    /** Publishing is per component for the whole class; only the in-app notification is sent (no email). */
+    /**
+     * Publishing is per component for the whole class; only the in-app notification is sent (no email).
+     * Hiding a component also hides the class final grade if it was published.
+     */
     @Transactional
     public ComponentResponse setPublished(Long teacherId, Long componentId, boolean published) {
         GradeComponent component = requireComponent(teacherId, componentId);
         boolean newlyPublished = published && !component.isPublished();
         component.setPublished(published);
         component.setPublishedAt(published ? Instant.now() : null);
+        if (!published) {
+            hideFinalIfPublished(teacherId, component.getClassId());
+        }
         if (newlyPublished) {
             String className = classroomRepository.findById(component.getClassId()).map(Classroom::getClassName).orElse("");
             notifyClass(component.getClassId(), "GRADE_COMPONENT_PUBLISHED",
@@ -303,10 +310,20 @@ public class GradebookService {
         return toComponent(component, itemRepository.findByComponentIdAndDeletedAtIsNull(componentId));
     }
 
-    /** Publishes or hides the final grade; students are notified the first time it is published. */
+    /**
+     * Publishes or hides the final grade; students are notified the first time it is published. Publishing is rejected
+     * (400) while any component of the class is still hidden, so a hidden score cannot be derived from the final grade.
+     */
     @Transactional
     public void setFinalPublished(Long teacherId, Long classId, boolean published) {
         Classroom classroom = access.requireClass(teacherId, classId);
+        if (published) {
+            List<String> hidden = componentRepository.findByClassIdAndDeletedAtIsNullOrderByDisplayOrderAscIdAsc(classId).stream()
+                    .filter(c -> !c.isPublished()).map(GradeComponent::getComponentName).toList();
+            if (!hidden.isEmpty()) {
+                throw ApiException.badRequest("Công bố tất cả đầu điểm trước khi công bố điểm tổng (còn: " + String.join(", ", hidden) + ")");
+            }
+        }
         ClassGradeSettings settings = settingsRepository.findById(classId).orElseGet(() -> {
             ClassGradeSettings s = new ClassGradeSettings();
             s.setClassId(classId);
@@ -428,7 +445,8 @@ public class GradebookService {
                         c.getSourceType());
             }).toList();
             ClassGradeSettings settings = settings(classroom.getId());
-            boolean finalPublished = settings.isFinalGradePublished();
+            // The final grade is visible only when published AND every component is published (nothing hidden can be derived)
+            boolean finalPublished = settings.isFinalGradePublished() && components.stream().allMatch(GradeComponent::isPublished);
             String teacherName = teacherNames.computeIfAbsent(classroom.getTeacherId(),
                     id -> teacherProfileRepository.findById(id).map(TeacherProfile::getFullName).orElse(null));
             BigDecimal finalScore = finalPublished
@@ -574,6 +592,17 @@ public class GradebookService {
     private void notifyClass(Long classId, String type, String title) {
         List<Long> studentIds = enrollmentRepository.findCurrentByClassId(classId).stream().map(ClassEnrollment::getStudentId).toList();
         studentRepository.findAllById(studentIds).forEach(s -> notificationService.notify(s.getUserId(), type, title, null, "/learn/grades"));
+    }
+
+    /** Hides the class final grade when it is currently published (no notification) and records an audit entry. */
+    private void hideFinalIfPublished(Long teacherId, Long classId) {
+        settingsRepository.findById(classId).filter(ClassGradeSettings::isFinalGradePublished).ifPresent(settings -> {
+            settings.setFinalGradePublished(false);
+            settings.setFinalGradePublishedAt(null);
+            settingsRepository.save(settings);
+            auditLogService.record(teacherId, teacherId, "FINAL_GRADE_AUTO_HIDDEN", "class_grade_settings", classId,
+                    Map.of("finalGradePublished", true), Map.of("finalGradePublished", false));
+        });
     }
 
     /** Audits a score change. */

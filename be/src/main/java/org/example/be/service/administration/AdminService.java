@@ -29,6 +29,7 @@ import org.springframework.util.StringUtils;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -98,10 +99,20 @@ public class AdminService {
                         select count(*) as n, coalesce(sum(amount), 0) as amount
                         from subscription.subscription_payments where payment_status = 'PENDING'
                         """).query().singleRow();
+        Map<String, Object> deletions = jdbc.sql("""
+                        select count(*) as n,
+                               count(*) filter (where created_at + make_interval(days => ?) <= now() + make_interval(days => ?)) as urgent,
+                               min(created_at) as oldest
+                        from administration.personal_data_deletion_requests where request_status in ('RECEIVED', 'IN_PROGRESS')
+                        """).params(DataDeletionRequestService.DEADLINE_DAYS, DataDeletionRequestService.URGENT_DAYS)
+                .query().singleRow();
+        Timestamp oldest = (Timestamp) deletions.get("oldest");
+        Instant nextDue = oldest == null ? null : oldest.toInstant().plus(DataDeletionRequestService.DEADLINE_DAYS, ChronoUnit.DAYS);
         return new AdminOverviewResponse(userRepository.countByRoleAndDeletedAtIsNull(UserRole.TEACHER),
                 userRepository.countByRoleAndDeletedAtIsNull(UserRole.STUDENT), classCount,
                 feedbackRepository.countByFeedbackStatus(UserFeedback.Status.NEW), byPlan, signups, revenue,
-                ((Number) pending.get("n")).longValue(), ((Number) pending.get("amount")).longValue());
+                ((Number) pending.get("n")).longValue(), ((Number) pending.get("amount")).longValue(),
+                ((Number) deletions.get("n")).longValue(), ((Number) deletions.get("urgent")).longValue(), nextDue);
     }
 
     /**
@@ -122,11 +133,30 @@ public class AdminService {
         return new PageResponse<>(content, pageNumber, pageSize, total, (int) ((total + pageSize - 1) / pageSize));
     }
 
-    /** Excel of the accounts matching the same filters (at most 10 000 rows). */
-    @Transactional(readOnly = true)
-    public byte[] exportUsers(UserRole role, AccountStatus status, String plan, String keyword) {
+    /**
+     * Excel of the accounts matching the same filters (at most 10 000 rows). Audited ({@code USERS_EXPORTED}), hence
+     * a read-write transaction.
+     */
+    @Transactional
+    public byte[] exportUsers(Long adminUserId, UserRole role, AccountStatus status, String plan, String keyword) {
         List<AdminUserResponse> users = jdbc.sql(USER_COLUMNS + USER_FILTER + " order by u.created_at desc limit 10000")
                 .params(userFilterParams(role, status, plan, keyword)).query((rs, i) -> toAdminUser(rs)).list();
+        Map<String, Object> filters = new java.util.LinkedHashMap<>();
+        filters.put("rowCount", users.size());
+        if (role != null) {
+            filters.put("role", role.name());
+        }
+        if (status != null) {
+            filters.put("status", status.name());
+        }
+        if (StringUtils.hasText(plan)) {
+            filters.put("plan", plan.trim().toUpperCase(Locale.ROOT));
+        }
+        if (StringUtils.hasText(keyword)) {
+            // Only record that a keyword was used: admins often search by email, which must not land in the audit log
+            filters.put("keywordUsed", true);
+        }
+        auditLogService.record(adminUserId, null, "USERS_EXPORTED", "users", adminUserId, null, filters);
         java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
                 .withZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         return ExcelKit.table("Người dùng", List.of(
@@ -287,8 +317,19 @@ public class AdminService {
         jdbc.sql("delete from identity.user_external_identities where user_id = ? and provider = 'GOOGLE'").param(userId).update();
         refreshTokenRepository.revokeAllForUser(userId, Instant.now());
         Map<String, Object> oldValues = new HashMap<>();
-        oldValues.put("googleEmail", identity.get("provider_email"));
+        oldValues.put("googleEmail", maskEmail((String) identity.get("provider_email")));
         auditLogService.record(adminUserId, null, "USER_GOOGLE_UNLINKED", "users", userId, oldValues, Map.of());
+    }
+
+    /**
+     * Masks an email for the append-only audit log: first character of the local part, then {@code ***} and the
+     * domain ({@code su.co@gmail.com} becomes {@code s***@gmail.com}); {@code ***} when null or without "@".
+     */
+    private static String maskEmail(String email) {
+        if (email == null || email.indexOf('@') < 1) {
+            return "***";
+        }
+        return email.charAt(0) + "***" + email.substring(email.indexOf('@'));
     }
 
     /** Storage per file purpose, email deliveries of the last 30 days and accounts active in the last 7 / 30 days. */

@@ -18,7 +18,7 @@ const PROBLEMS = [
     tag: 'Đề & tài liệu rời rạc',
     title: 'Mỏi mắt soạn đề, chấm bài, tìm file',
     pain: 'Đề nằm trong Word, tài liệu trong Drive, điểm trong Excel — mỗi lần cần lại phải lục tìm.',
-    fix: 'Ngân hàng câu hỏi theo chủ đề và độ khó, đề theo ma trận, chấm tự động; kho tài liệu có quét OCR.',
+    fix: 'Ngân hàng câu hỏi theo phân vùng và độ khó, bốc đề ngẫu nhiên, chấm tự động; kho tài liệu có quét OCR.',
   },
   {
     icon: Wallet,

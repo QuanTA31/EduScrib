@@ -183,6 +183,12 @@ export default function StudentTuitionPage() {
                       </div>
                       <p className="mt-5 text-xs text-white/75">Số tiền cần đóng</p>
                       <p className="text-4xl font-extrabold tracking-tight">{money(i.remainingAmount)}</p>
+                      {i.earlyPayableAmount != null && (
+                        <p className="mt-1 text-sm text-white/85">
+                          Đóng trước {date(i.earlyDiscountUntil)}: <strong className="whitespace-nowrap text-white">{money(i.earlyPayableAmount)}</strong>{' '}
+                          (ưu đãi −{money(i.earlyDiscountAmount)})
+                        </p>
+                      )}
                       <div className="mt-4 flex flex-col gap-1.5 text-sm text-white/80">
                         <p className="flex items-center gap-2">
                           <CalendarClock className="size-4" strokeWidth={2} /> Hạn đóng:{' '}
@@ -275,7 +281,7 @@ export default function StudentTuitionPage() {
             Bấm "Thanh toán qua PayOS" để trả online — phiếu được ghi nhận tự động. Hoặc quét mã VietQR bên dưới để chuyển khoản tay.
           </p>
         )}
-        {selected && <InvoiceDocument invoice={selected} />}
+        {selected && <InvoiceDocument invoice={selected} payable />}
         {selected?.payments?.length > 0 && (
           <ul className="mt-4 divide-y divide-line rounded-md border border-line text-sm">
             {selected.payments.map((p) => (

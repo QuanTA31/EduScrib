@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { KeyRound, Lock, LockOpen, LogOut, Unlink } from 'lucide-react'
 import Modal from '../../../components/ui/Modal.jsx'
 import Badge from '../../../components/ui/Badge.jsx'
 import Button from '../../../components/ui/Button.jsx'
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.jsx'
 import { QueryState, Skeleton } from '../../../components/ui/Feedback.jsx'
 import { useAdminUserDetail, useForcePasswordChange, useLockUser, useRevokeSessions, useUnlinkGoogle } from '../api.js'
 import { errorMessage } from '../../../lib/api.js'
@@ -56,6 +58,9 @@ export default function AdminUserDetailModal({ userId, onClose }) {
   const unlink = useUnlinkGoogle()
   const lock = useLockUser()
   const name = detail.data?.displayName ?? ''
+  // Pending confirmation: 'force' | 'unlink' | 'lock' (null = none)
+  const [confirm, setConfirm] = useState(null)
+  const closeConfirm = () => setConfirm(null)
 
   return (
     <Modal open={userId != null} onClose={onClose} size="lg" title="Chi tiết tài khoản" subtitle={name}>
@@ -104,10 +109,7 @@ export default function AdminUserDetailModal({ userId, onClose }) {
                       variant="secondary"
                       size="sm"
                       disabled={!u.hasPassword || u.mustChangePassword || force.isPending}
-                      onClick={() =>
-                        window.confirm(`Buộc ${name} đổi mật khẩu ở lần đăng nhập sau?`) &&
-                        force.mutate(u.id, { onSuccess: () => toast.success('Đã yêu cầu đổi mật khẩu'), onError: fail })
-                      }
+                      onClick={() => setConfirm('force')}
                     >
                       Buộc đổi
                     </Button>
@@ -141,10 +143,7 @@ export default function AdminUserDetailModal({ userId, onClose }) {
                       variant="danger-ghost"
                       size="sm"
                       disabled={!u.googleEmail || unlink.isPending}
-                      onClick={() =>
-                        window.confirm(`Gỡ liên kết Google (${u.googleEmail}) khỏi tài khoản ${name}?`) &&
-                        unlink.mutate(u.id, { onSuccess: () => toast.success('Đã gỡ liên kết Google'), onError: fail })
-                      }
+                      onClick={() => setConfirm('unlink')}
                     >
                       Gỡ Google
                     </Button>
@@ -158,19 +157,54 @@ export default function AdminUserDetailModal({ userId, onClose }) {
                       variant={locked ? 'secondary' : 'danger-ghost'}
                       size="sm"
                       disabled={lock.isPending}
-                      onClick={() =>
-                        window.confirm(`${locked ? 'Mở khoá' : 'Khoá'} tài khoản ${name}?`) &&
-                        lock.mutate(
-                          { id: u.id, locked: !locked },
-                          { onSuccess: () => toast.success(locked ? 'Đã mở khoá' : 'Đã khoá tài khoản'), onError: fail },
-                        )
-                      }
+                      onClick={() => setConfirm('lock')}
                     >
                       {locked ? 'Mở khoá' : 'Khoá'}
                     </Button>
                   </Action>
                 </ul>
               </section>
+              <ConfirmDialog
+                open={confirm === 'force'}
+                onClose={closeConfirm}
+                title="Buộc đổi mật khẩu"
+                description={`Buộc ${name} đổi mật khẩu ở lần đăng nhập sau? Mọi thiết bị sẽ bị đăng xuất.`}
+                confirmLabel="Buộc đổi"
+                tone="primary"
+                pending={force.isPending}
+                onConfirm={() =>
+                  force.mutate(u.id, { onSuccess: () => (toast.success('Đã yêu cầu đổi mật khẩu'), closeConfirm()), onError: fail })
+                }
+              />
+              <ConfirmDialog
+                open={confirm === 'unlink'}
+                onClose={closeConfirm}
+                title="Gỡ liên kết Google"
+                description={`Gỡ liên kết Google (${u.googleEmail}) khỏi tài khoản ${name}?`}
+                confirmLabel="Gỡ Google"
+                pending={unlink.isPending}
+                onConfirm={() =>
+                  unlink.mutate(u.id, { onSuccess: () => (toast.success('Đã gỡ liên kết Google'), closeConfirm()), onError: fail })
+                }
+              />
+              <ConfirmDialog
+                open={confirm === 'lock'}
+                onClose={closeConfirm}
+                title={locked ? 'Mở khoá tài khoản' : 'Khoá tài khoản'}
+                description={`${locked ? 'Mở khoá' : 'Khoá'} tài khoản ${name}?`}
+                confirmLabel={locked ? 'Mở khoá' : 'Khoá'}
+                tone={locked ? 'primary' : 'danger'}
+                pending={lock.isPending}
+                onConfirm={() =>
+                  lock.mutate(
+                    { id: u.id, locked: !locked },
+                    {
+                      onSuccess: () => (toast.success(locked ? 'Đã mở khoá' : 'Đã khoá tài khoản'), closeConfirm()),
+                      onError: fail,
+                    },
+                  )
+                }
+              />
             </div>
           )
         }}

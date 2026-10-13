@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams } from 'react-router'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
-import { ArrowRight, Award, BadgeCheck, Briefcase, CalendarClock, CheckCircle2, Globe, GraduationCap, Quote, Send, ShieldCheck, Users } from 'lucide-react'
+import { ArrowRight, Award, BadgeCheck, Briefcase, CalendarClock, CheckCircle2, Globe, GraduationCap, Quote, Send, ShieldCheck, UserRoundX, Users } from 'lucide-react'
 import MarketingHeader from '../../components/layout/MarketingHeader.jsx'
 import Footer from '../../components/layout/Footer.jsx'
 import Container from '../../components/ui/Container.jsx'
@@ -19,14 +19,38 @@ import { THEME_COLOR } from '../../lib/labels.js'
 const EXPERIENCE_TILES = ['bg-primary-soft text-primary', 'bg-[#f3e8ff] text-[#7c3aed]', 'bg-accent-soft text-accent-strong', 'bg-[#e0f2fe] text-info']
 const CLASS_TAGS = ['bg-primary-soft text-primary', 'bg-[#f3e8ff] text-[#7c3aed]', 'bg-accent-soft text-accent-strong']
 
-function LeadForm({ slug, classes }) {
+const normalizePhone = (v) => (v ?? '').replace(/[\s.\-()]/g, '')
+const PHONE_PATTERN = /^\+?\d{8,15}$/
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const NEED_CONTACT = 'Nhập số điện thoại hoặc email để giáo viên liên hệ'
+
+function LeadForm({ slug, classes, form }) {
   const submit = useSubmitLead(slug)
   const [sent, setSent] = useState(false)
-  const { register, handleSubmit, formState } = useForm({ defaultValues: { classId: classes[0]?.classId ?? '' } })
+  const { register, handleSubmit, formState, setError, trigger } = form
+  const { errors } = formState
   const onSubmit = (v) =>
     submit.mutate(
-      { ...v, classId: v.classId ? Number(v.classId) : null, phoneNumber: v.phoneNumber || null, email: v.email || null },
-      { onSuccess: () => setSent(true), onError: (e) => toast.error(errorMessage(e)) },
+      {
+        ...v,
+        classId: v.classId ? Number(v.classId) : null,
+        phoneNumber: normalizePhone(v.phoneNumber) || null,
+        email: v.email.trim() || null,
+      },
+      {
+        onSuccess: () => setSent(true),
+        onError: (e) => {
+          const data = e.response?.data
+          const fields = Object.entries(data?.fieldErrors ?? {})
+          if (fields.length > 0) {
+            fields.forEach(([field, message], i) => setError(field, { message }, { shouldFocus: i === 0 }))
+          } else if (e.response?.status === 400 && /điện thoại|email/i.test(data?.detail ?? '')) {
+            setError('phoneNumber', { message: data.detail }, { shouldFocus: true })
+          } else {
+            toast.error(errorMessage(e))
+          }
+        },
+      },
     )
   if (sent) {
     return (
@@ -44,10 +68,41 @@ function LeadForm({ slug, classes }) {
       <Field label="Họ tên phụ huynh / người liên hệ" required error={formState.errors.contactName && 'Vui lòng nhập họ tên'} className="sm:col-span-2">
         {(id) => <Input id={id} autoComplete="name" placeholder="Ví dụ: Nguyễn Thị Mai" {...register('contactName', { required: true })} />}
       </Field>
-      <Field label="Số điện thoại">
-        {(id) => <Input id={id} type="tel" autoComplete="tel" placeholder="0912 345 678" {...register('phoneNumber')} />}
+      <Field label="Số điện thoại" error={errors.phoneNumber?.message}>
+        {(id) => (
+          <Input
+            id={id}
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="0912 345 678"
+            {...register('phoneNumber', {
+              validate: (v, all) => {
+                const p = normalizePhone(v)
+                if (!p && !all.email?.trim()) return NEED_CONTACT
+                if (p && !PHONE_PATTERN.test(p)) return 'Số điện thoại chưa đúng (VD: 0912 345 678)'
+                return true
+              },
+            })}
+          />
+        )}
       </Field>
-      <Field label="Email">{(id) => <Input id={id} type="email" autoComplete="email" placeholder="ten@email.com" {...register('email')} />}</Field>
+      <Field label="Email" error={errors.email?.message}>
+        {(id) => (
+          <Input
+            id={id}
+            type="email"
+            autoComplete="email"
+            placeholder="ten@email.com"
+            {...register('email', {
+              pattern: { value: EMAIL_PATTERN, message: 'Email chưa đúng (VD: ten@email.com)' },
+              onChange: () => {
+                if (errors.phoneNumber?.message === NEED_CONTACT) trigger('phoneNumber')
+              },
+            })}
+          />
+        )}
+      </Field>
       <Field label="Tên học viên & lớp đang học">
         {(id) => <Input id={id} placeholder="VD: Bé Mai – lớp 6" {...register('studentName')} />}
       </Field>
@@ -89,6 +144,15 @@ function PageShell({ children }) {
 export default function TeacherPublicPage() {
   const { slug } = useParams()
   const page = usePublicTeacher(slug)
+  const form = useForm({
+    defaultValues: { classId: '', contactName: '', phoneNumber: '', email: '', studentName: '', message: '' },
+  })
+
+  /** Preselects a class in the enquiry form and scrolls to it. */
+  const pickClass = (id) => {
+    form.setValue('classId', String(id))
+    document.getElementById('dang-ky')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   if (page.isPending) {
     return (
@@ -99,11 +163,36 @@ export default function TeacherPublicPage() {
       </PageShell>
     )
   }
+  if (page.isError && page.error?.response?.status === 404) {
+    return (
+      <PageShell>
+        <Container className="py-20 md:py-28">
+          <Reveal className="mx-auto flex max-w-xl flex-col items-center text-center">
+            <span className="inline-flex size-16 items-center justify-center rounded-full bg-primary-soft text-primary">
+              <UserRoundX className="size-8" strokeWidth={1.6} />
+            </span>
+            <h1 className="mt-6 text-[1.75rem] font-extrabold tracking-tight sm:text-4xl">Không tìm thấy trang giáo viên</h1>
+            <p className="mt-3 text-ink-muted">
+              Đường dẫn có thể đã đổi hoặc giáo viên đang tạm ẩn trang. Hãy hỏi lại giáo viên đường dẫn mới.
+            </p>
+            <div className="mt-8 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+              <Button to="/" size="lg" className="w-full sm:w-auto">
+                Về trang chủ EduScrib
+              </Button>
+              <Button to="/register" variant="secondary" size="lg" className="w-full sm:w-auto">
+                Bạn là giáo viên? Đăng ký EduScrib
+              </Button>
+            </div>
+          </Reveal>
+        </Container>
+      </PageShell>
+    )
+  }
   if (page.isError) {
     return (
       <PageShell>
         <Container className="py-24">
-          <ErrorState error={page.error} />
+          <ErrorState error={page.error} onRetry={() => page.refetch()} />
         </Container>
       </PageShell>
     )
@@ -293,8 +382,8 @@ export default function TeacherPublicPage() {
                               <span className="text-2xl font-extrabold text-primary">{feeLabel(c.feeModel, c.feeAmount)}</span>
                             </p>
                           )}
-                          <Button href="#dang-ky" className="w-full">
-                            Đăng ký giữ chỗ <ArrowRight className="size-4" strokeWidth={2} />
+                          <Button className="w-full" onClick={() => pickClass(c.classId)}>
+                            Đăng ký tư vấn lớp này <ArrowRight className="size-4" strokeWidth={2} />
                           </Button>
                         </div>
                       </article>
@@ -328,7 +417,7 @@ export default function TeacherPublicPage() {
                   Thông tin chỉ gửi tới giáo viên này để liên hệ tư vấn.
                 </p>
               </div>
-              <LeadForm slug={slug} classes={t.openClasses} />
+              <LeadForm slug={slug} classes={t.openClasses} form={form} />
             </Reveal>
           </Container>
         </section>

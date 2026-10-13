@@ -95,12 +95,17 @@ public class PortfolioService {
     }
 
     /**
-     * Saves an enquiry for a public teacher (phone or email required); a class id is kept only when that class is
-     * publicly listed. Notifies the teacher.
+     * Saves an enquiry for a public teacher (phone or email required); the phone is normalised to digits with an
+     * optional leading '+' (8-15 digits), and a class id is kept only when that class is publicly listed.
+     * Notifies the teacher.
      */
     @Transactional
     public void submitLead(String slug, LeadRequest request) {
-        if (!StringUtils.hasText(request.phoneNumber()) && !StringUtils.hasText(request.email())) {
+        String phone = normalizePhone(request.phoneNumber());
+        if (phone != null && !phone.matches("^\\+?[0-9]{8,15}$")) {
+            throw ApiException.badRequest("Số điện thoại không hợp lệ");
+        }
+        if (phone == null && !StringUtils.hasText(request.email())) {
             throw ApiException.badRequest("Vui lòng để lại số điện thoại hoặc email");
         }
         Long teacherId = jdbc.sql("select teacher_id from public_site.public_teacher_profiles_view where public_slug = ?")
@@ -116,13 +121,30 @@ public class PortfolioService {
         lead.setTeacherId(teacherId);
         lead.setClassId(classId);
         lead.setContactName(request.contactName().trim());
-        lead.setStudentName(request.studentName());
-        lead.setPhoneNumber(StringUtils.hasText(request.phoneNumber()) ? request.phoneNumber().trim() : null);
+        lead.setStudentName(StringUtils.hasText(request.studentName()) ? request.studentName().trim() : null);
+        lead.setPhoneNumber(phone);
         lead.setEmail(StringUtils.hasText(request.email()) ? request.email().trim().toLowerCase(Locale.ROOT) : null);
         lead.setMessage(request.message());
         leadRepository.save(lead);
         notificationService.notify(teacherId, "LEAD_RECEIVED", "Đăng ký học mới từ " + lead.getContactName(),
                 request.message(), "/app/leads");
+    }
+
+    /**
+     * Strips separators from a phone number, keeping digits and a leading '+'.
+     *
+     * @return the cleaned number, or null when blank or nothing is left
+     */
+    private static String normalizePhone(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        String trimmed = raw.replaceAll("[\\s.()\\-]", "");
+        String digits = trimmed.replaceAll("[^0-9]", "");
+        if (digits.isEmpty()) {
+            return null;
+        }
+        return trimmed.startsWith("+") ? "+" + digits : digits;
     }
 
     /** Teacher's enquiries with class names. */

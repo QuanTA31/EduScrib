@@ -40,13 +40,16 @@ Ký hiệu: `P1` = MVP, `P2` = sau MVP, `P3` = tuỳ chọn; `?` = còn cần qu
 - Trên server: đặt `config/application.yml` (copy từ `be/config/application.example.yml`, điền DB, `jwt-secret`, admin, `app-url`, SMTP, billing) **cạnh file .jar**, rồi chạy `java -jar be-*.jar --spring.profiles.active=prod`. Có thể thay file bằng biến môi trường (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`…).
 - **Bắt buộc `prod`**: profile mặc định là `dev` (seed dữ liệu demo, admin `Admin@123`). Profile `prod` (`application-prod.yml`) tắt seed và giảm log.
 - **PayOS:** đăng ký webhook hệ thống `{PAYOS_WEBHOOK_BASE_URL}/api/v1/public/payos/webhooks/system` (nút "Xác minh webhook PayOS" ở `/admin/payments`, hoặc nhập ở my.payos.vn). Webhook giáo viên được đăng ký tự động khi giáo viên kết nối ở `/app/settings`.
+- **Admin bắt buộc 2FA ở `prod`:** trước khi deploy, chuẩn bị điện thoại có app Authenticator (Google/Microsoft Authenticator…) — lần đăng nhập đầu admin bị đưa vào `/admin/security` để thiết lập, lưu 8 mã khôi phục.
+- **Quên mật khẩu admin** (không đặt lại qua email được): thêm `ADMIN_RESET_PASSWORD=<mật khẩu mới>` vào `/opt/eduscrib/.env` (hoặc env của jar), khởi động lại BE **một lần**, đăng nhập rồi đổi mật khẩu, sau đó **xoá biến** (log WARN nhắc). Mất cả điện thoại lẫn mã khôi phục 2FA: chạy SQL `delete from identity.two_factor_recovery_codes where user_id = (select id from identity.users where role = 'ADMIN'); delete from identity.user_two_factor_settings where user_id = (select id from identity.users where role = 'ADMIN');` rồi đăng nhập và thiết lập lại 2FA.
+- **Rủi ro đã biết (bảo mật admin):** (a) ai biết email admin có thể cố ý nhập sai để khoá tạm admin lặp lại (5 lần → 15 phút, lặp mãi) — hướng xử lý sau: khoá/giới hạn theo IP hoặc thiết bị (chưa làm, cần hạ tầng); (b) `ADMIN_RESET_PASSWORD` **không gỡ 2FA** — mất cả điện thoại lẫn mã khôi phục thì chỉ còn cách sửa DB (SQL ở trên); quên xoá biến thì mỗi lần khởi động lại sau khi admin đổi mật khẩu sẽ đặt lại mật khẩu về giá trị trong biến (log WARN nhắc). Biến có mật khẩu không đạt chính sách thì bị bỏ qua (log ERROR), app vẫn khởi động.
 - **Đổi `JWT_SECRET`** làm mất khả năng giải mã khoá PayOS của giáo viên (phải nhập lại ở Cài đặt) và secret 2FA của admin.
 - Cookie refresh token tự bật cờ `Secure` khi `app-url` bắt đầu bằng `https://` (`AuthController.refreshCookie`); dev `http://localhost` không bật.
 
 ### Tài khoản demo (chỉ dev; trang /login có nút điền nhanh)
 | Vai trò | Đăng nhập | Mật khẩu | Ghi chú |
 |---|---|---|---|
-| Admin (duy nhất) | admin@eduscrib.local | Admin@123 | dev không bắt đổi mật khẩu; prod bắt buộc (`ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD`) |
+| Admin (duy nhất) | admin@eduscrib.local | Admin@123 | dev không bắt đổi mật khẩu, không bắt 2FA; prod bắt buộc cả hai (`ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD`) |
 | Giáo viên | gv.ha@eduscrib.local | Teacher@123 | 3 lớp (theo buổi / tháng / gói), học viên có & không tài khoản, phiếu quá hạn, bảng điểm, lead, gói PRO hết hạn sau 5 ngày |
 | Giáo viên | gv.duc@eduscrib.local | Teacher@123 | Lớp Tiếng Anh (Minh Anh học 2 giáo viên, trùng giờ thứ 2); yêu cầu mua gói Basic chờ admin |
 | Học viên | minhanh | Student@123 | Đăng nhập bằng username |
@@ -59,6 +62,7 @@ Dữ liệu demo khác: bài "Kiểm tra 15 phút – Phân số" (Toán 6A) có
 
 ## Quyết định đã chốt (người dùng xác nhận)
 **Sản phẩm & vai trò**
+- **Làm bài bằng link — vào lại lượt dở (2026-10-13):** nhập lại đúng họ tên + mã thì tiếp tục lượt đang dở trong thời gian làm bài; chấp nhận rủi ro bạn cùng lớp biết mã nhập tên người khác. Chi tiết: `docs/auth.md` §4.
 - Khách trả tiền duy nhất là **giáo viên/gia sư tự do VN**; học viên miễn phí. Tiếng Việt, VND, `Asia/Ho_Chi_Minh`.
 - Role `TEACHER`, `STUDENT`, `ADMIN`, mỗi tài khoản một role. **Không có role phụ huynh**: phụ huynh xem chung tài khoản học viên; email phụ huynh (tuỳ chọn) chỉ để nhận thông báo.
 - Học viên là thực thể toàn cục, học nhiều giáo viên; dữ liệu giáo viên A không lộ cho giáo viên B. Ngân hàng câu hỏi riêng từng giáo viên.
@@ -80,10 +84,14 @@ Dữ liệu demo khác: bài "Kiểm tra 15 phút – Phân số" (Toán 6A) có
 
 **Khảo thí (Module 3, 2026-10-01 — đã làm, V7):** chỉ câu **trắc nghiệm 1 đáp án đúng**; ngân hàng đề chia **phân vùng dạng thư mục lồng nhau, thay "chủ đề"** (mỗi câu thuộc 1 phân vùng, mức nắm vững tính theo phân vùng); **bỏ** câu điền/tự luận/rubric/chấm tay, câu đúng/sai thành trắc nghiệm 2 phương án; điểm mặc định **10 chia đều**, giáo viên chỉnh được từng câu.
 
+- **Tự ghép bài làm bằng link (2026-10-13, user chốt):** bài giao lớp, khi nộp nếu tên tự nhập khớp đúng 1 học viên đang học lớp được giao (không phân biệt hoa thường/khoảng trắng thừa) thì tự ghép; trùng tên/không khớp → giáo viên ghép tay; giáo viên đổi/bỏ ghép được. Không làm phương án "chọn tên trong danh sách lớp khi mở link" (lộ danh sách lớp).
+
 **Báo cáo Excel (Module R, 2026-09-30):** giáo viên tự tạo `.xlsx`; cú pháp **`{{...}}`** — ô đơn `{{class.name}}`, dòng lặp `{{row.student_name}}`; thư viện Apache POI.
 
 **Admin (Module Z)**
 - **Chỉ 1 admin**, có sẵn từ lúc dựng hệ thống, không ai xoá/khoá/sửa; không có admin phụ.
+- **Admin bắt buộc 2FA ở production (user chốt 13/10/2026):** cờ `eduscrib.admin.require-two-factor` (bật ở `prod`, tắt ở `dev`/`test`); admin chưa bật 2FA bị đưa vào `/admin/security` và API ngoài `/auth/**` trả 403 `TWO_FACTOR_SETUP_REQUIRED` cho tới khi bật xong; khi bắt buộc thì không tắt được 2FA. Admin cũng bị khoá tạm 15 phút sau 5 lần sai liên tiếp (mật khẩu + mã 2FA tính chung).
+- **Admin không tự đặt lại mật khẩu qua email (13/10/2026):** khôi phục ngoài ứng dụng bằng `ADMIN_RESET_PASSWORD` (đặt biến, khởi động lại 1 lần, xoá biến) — mật khẩu mới phải đổi ở lần đăng nhập sau, mọi phiên cũ bị đăng xuất, ghi audit `PASSWORD_RESET_BY_SERVER`.
 - Feedback chỉ từ người đã đăng nhập, có giới hạn chống spam.
 - **Đổi giá:** người đang trong kỳ đã trả giữ giá cũ tới hết kỳ; thông báo **trước ≥ 1 tháng** (in-app + email, nhắc lại trước 7 ngày).
 - **Dọn tài khoản (2026-09-30):** không hoạt động **12 tháng** → đánh dấu + cảnh báo → sau **30 ngày** admin duyệt xoá mềm → **30 ngày** sau xoá hẳn. Không đánh dấu: admin, giáo viên có gói trả phí, học viên còn học lớp nào. Đăng nhập lại = giữ tài khoản.

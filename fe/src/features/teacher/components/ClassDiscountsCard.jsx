@@ -16,8 +16,13 @@ const valueText = (type, value) => (type === 'PERCENTAGE' ? `${value}%` : type =
 const EMPTY = () => ({ discountType: 'PERCENTAGE', discountValue: 10, reason: '', validFrom: isoDate(new Date()), validUntil: '' })
 
 /** Form for a new class-wide discount. */
-function AddClassDiscountModal({ classId, onClose }) {
+function AddClassDiscountModal({ classId, feeModel, onClose }) {
   const add = useAddClassDiscount(classId)
+  // Free sessions only make sense when the class bills per session (unknown fee model: keep every option)
+  const types =
+    feeModel && feeModel !== 'PER_SESSION'
+      ? Object.fromEntries(Object.entries(DISCOUNT_TYPE).filter(([value]) => value !== 'FREE_SESSIONS'))
+      : DISCOUNT_TYPE
   const { register, handleSubmit, formState } = useForm({ defaultValues: EMPTY() })
   const submit = (v) =>
     add.mutate(
@@ -53,7 +58,7 @@ function AddClassDiscountModal({ classId, onClose }) {
           <Field label="Cách tính">
             {(id) => (
               <Select id={id} {...register('discountType')}>
-                {Object.entries(DISCOUNT_TYPE).map(([value, label]) => (
+                {Object.entries(types).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
@@ -82,7 +87,7 @@ function AddClassDiscountModal({ classId, onClose }) {
 }
 
 /** Module 6: class-wide discounts shown above the class's invoices. */
-export default function ClassDiscountsCard({ classId, disabled }) {
+export default function ClassDiscountsCard({ classId, feeModel, disabled }) {
   const discounts = useClassDiscounts(classId)
   const remove = useRemoveClassDiscount(classId)
   const [adding, setAdding] = useState(false)
@@ -111,6 +116,9 @@ export default function ClassDiscountsCard({ classId, disabled }) {
                       − {valueText(d.discountType, d.discountValue)}{' '}
                       <span className="font-normal text-ink-muted">· {DISCOUNT_TYPE[d.discountType]}</span>
                     </p>
+                    {d.discountType === 'FREE_SESSIONS' && feeModel && feeModel !== 'PER_SESSION' && (
+                      <p className="text-xs text-ink-muted">(không áp dụng cho lớp theo tháng/gói)</p>
+                    )}
                     <p className="text-xs text-ink-muted">
                       {d.reason ? `${d.reason} · ` : ''}từ {date(d.validFrom)}
                       {d.validUntil ? ` đến ${date(d.validUntil)}` : ' (không thời hạn)'}
@@ -133,7 +141,7 @@ export default function ClassDiscountsCard({ classId, disabled }) {
           )
         }
       </QueryState>
-      {adding && <AddClassDiscountModal classId={classId} onClose={() => setAdding(false)} />}
+      {adding && <AddClassDiscountModal classId={classId} feeModel={feeModel} onClose={() => setAdding(false)} />}
     </Card>
   )
 }

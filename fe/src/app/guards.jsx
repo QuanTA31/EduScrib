@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
-import { homeFor, HOME_BY_ROLE, useAuthStore } from '../stores/authStore.js'
+import { homeFor, HOME_BY_ROLE, needsTwoFactorSetup, useAuthStore } from '../stores/authStore.js'
 import { Spinner } from '../components/ui/Feedback.jsx'
 
 export function FullScreenLoader() {
@@ -10,7 +10,10 @@ export function FullScreenLoader() {
   )
 }
 
-/** Protects a route subtree for one role; forces the password change / display name screens when required. */
+/**
+ * Protects a route subtree for one role; forces the password change / display name screens when required, and keeps
+ * an admin who must set up 2FA on /admin/security.
+ */
 export function RequireRole({ role }) {
   const { initialized, user } = useAuthStore()
   const location = useLocation()
@@ -19,6 +22,7 @@ export function RequireRole({ role }) {
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />
   if (user.needsDisplayName) return <Navigate to="/welcome" replace />
   if (user.role !== role) return <Navigate to={HOME_BY_ROLE[user.role]} replace />
+  if (needsTwoFactorSetup(user) && location.pathname !== '/admin/security') return <Navigate to="/admin/security" replace />
   return <Outlet />
 }
 

@@ -15,6 +15,7 @@ import org.example.be.auth.entity.User;
 import org.example.be.auth.entity.UserRole;
 import org.example.be.auth.repository.UserRepository;
 import org.example.be.exception.ApiException;
+import org.example.be.service.audit.AuditLogService;
 import org.example.be.service.storage.StorageService;
 import org.example.be.entity.storage.StoredFile;
 import org.example.be.repository.storage.StoredFileRepository;
@@ -58,6 +59,7 @@ public class FeedbackService {
     private final StorageService storageService;
     private final StoredFileRepository fileRepository;
     private final JdbcClient jdbc;
+    private final AuditLogService auditLogService;
 
     /** Saves feedback from a user with page URL and browser info; at most DAILY_LIMIT per 24 hours. */
     @Transactional
@@ -99,8 +101,12 @@ public class FeedbackService {
      * status is carried over to feedback merged into this one (their submitters are notified too).
      */
     @Transactional
-    public FeedbackResponse update(Long feedbackId, UpdateFeedbackRequest request) {
+    public FeedbackResponse update(Long adminUserId, Long feedbackId, UpdateFeedbackRequest request) {
         UserFeedback feedback = require(feedbackId);
+        String oldStatus = feedback.getFeedbackStatus().name();
+        boolean noteChanged = !java.util.Objects.equals(feedback.getAdminInternalNote(), request.adminNote());
+        auditLogService.record(adminUserId, null, "FEEDBACK_UPDATED", "user_feedback", feedbackId,
+                Map.of("status", oldStatus), Map.of("status", request.status().name(), "noteChanged", noteChanged));
         feedback.setAdminInternalNote(request.adminNote());
         applyStatus(feedback, request.status());
         for (UserFeedback duplicate : feedbackRepository.findByDuplicateOfFeedbackId(feedbackId)) {
@@ -114,10 +120,15 @@ public class FeedbackService {
      * {@code originalId} null un-merges. An item that others were merged into cannot itself be merged.
      */
     @Transactional
-    public FeedbackResponse markDuplicate(Long feedbackId, Long originalId) {
+    public FeedbackResponse markDuplicate(Long adminUserId, Long feedbackId, Long originalId) {
         UserFeedback feedback = require(feedbackId);
+        Map<String, Object> oldValues = new java.util.HashMap<>();
+        oldValues.put("duplicateOf", feedback.getDuplicateOfFeedbackId());
+        Map<String, Object> newValues = new java.util.HashMap<>();
+        newValues.put("duplicateOf", originalId);
         if (originalId == null) {
             feedback.setDuplicateOfFeedbackId(null);
+            auditLogService.record(adminUserId, null, "FEEDBACK_MERGED", "user_feedback", feedbackId, oldValues, newValues);
             return toResponses(List.of(feedback), true).getFirst();
         }
         UserFeedback original = require(originalId);
@@ -129,6 +140,7 @@ public class FeedbackService {
         }
         feedback.setDuplicateOfFeedbackId(originalId);
         applyStatus(feedback, original.getFeedbackStatus());
+        auditLogService.record(adminUserId, null, "FEEDBACK_MERGED", "user_feedback", feedbackId, oldValues, newValues);
         return toResponses(List.of(feedback), true).getFirst();
     }
 
@@ -254,6 +266,7 @@ public class FeedbackService {
         }
         notificationService.notify(feedback.getSubmittedByUserId(), "FEEDBACK_REPLIED",
                 "Quản trị viên đã trả lời góp ý \"" + feedback.getFeedbackTitle() + "\"", content, feedbackUrl(feedback));
+        auditLogService.record(adminUserId, null, "FEEDBACK_REPLIED", "user_feedback", feedbackId, null, Map.of());
         return toResponses(List.of(feedback), true).getFirst();
     }
 

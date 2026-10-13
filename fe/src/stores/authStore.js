@@ -16,6 +16,15 @@ export const HOME_BY_ROLE = {
   ADMIN: '/admin',
 }
 
-/** Where a freshly signed-in user lands (forced steps first). */
+/** True when the admin must set up 2FA before using the admin area (the API blocks everything else until then). */
+export const needsTwoFactorSetup = (user) => user.role === 'ADMIN' && user.twoFactorMandatory && !user.twoFactorEnabled
+
+/** Where a freshly signed-in user lands (forced steps first: password change, display name, admin 2FA setup). */
 export const homeFor = (user) =>
-  user.mustChangePassword ? '/change-password' : user.needsDisplayName ? '/welcome' : HOME_BY_ROLE[user.role]
+  user.mustChangePassword
+    ? '/change-password'
+    : user.needsDisplayName
+      ? '/welcome'
+      : needsTwoFactorSetup(user)
+        ? '/admin/security'
+        : HOME_BY_ROLE[user.role]

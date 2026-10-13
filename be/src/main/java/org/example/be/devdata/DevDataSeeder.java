@@ -489,13 +489,14 @@ public class DevDataSeeder implements ApplicationRunner {
         var bug = feedbackService.submit(teacherId, new SubmitFeedbackRequest(UserFeedback.Type.BUG_REPORT,
                 "Không in được phiếu thu trên điện thoại", "Khi bấm In trên iPhone thì phiếu thu bị cắt mất phần QR.",
                 "/app/tuition"), "Mozilla/5.0 (iPhone)");
-        feedbackService.reply(userRepository.findAll().stream().filter(u -> u.getRole() == UserRole.ADMIN)
-                .findFirst().orElseThrow().getId(), bug.id(), "Cảm ơn cô đã báo lỗi, bọn mình đang kiểm tra và sẽ sửa trong tuần này.");
+        Long adminId = userRepository.findAll().stream().filter(u -> u.getRole() == UserRole.ADMIN)
+                .findFirst().orElseThrow().getId();
+        feedbackService.reply(adminId, bug.id(), "Cảm ơn cô đã báo lỗi, bọn mình đang kiểm tra và sẽ sửa trong tuần này.");
         feedbackService.submit(teacherId, new SubmitFeedbackRequest(UserFeedback.Type.FEATURE_REQUEST,
                 "Muốn gửi phiếu học phí qua Zalo", "Phụ huynh chủ yếu dùng Zalo, mong có nút chia sẻ nhanh.", "/app/tuition"), null);
         var question = feedbackService.submit(userIdOf(studentId), new SubmitFeedbackRequest(UserFeedback.Type.QUESTION,
                 "Làm sao đổi tên hiển thị?", "Em muốn đổi tên cho giống tên thật.", "/learn/profile"), null);
-        feedbackService.update(question.id(), new UpdateFeedbackRequest(UserFeedback.Status.RESOLVED, "Đã hướng dẫn trong app"));
+        feedbackService.update(adminId, question.id(), new UpdateFeedbackRequest(UserFeedback.Status.RESOLVED, "Đã hướng dẫn trong app"));
     }
 
     /** Current enrollment id of a student in a class. */

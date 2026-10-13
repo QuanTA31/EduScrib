@@ -54,6 +54,18 @@ public interface TuitionInvoiceRepository extends JpaRepository<TuitionInvoice, 
             """)
     boolean existsForPeriod(Long enrollmentId, LocalDate start, LocalDate end);
 
+    /**
+     * Whether a non-void, non-package invoice of the enrollment has a period overlapping {@code start}..{@code end}
+     * (inclusive) — monthly and per-session periods must not be billed twice.
+     */
+    @Query("""
+            select count(i) > 0 from TuitionInvoice i
+            where i.enrollmentId = :enrollmentId and i.billingPeriodStart <= :end and i.billingPeriodEnd >= :start
+              and i.invoiceStatus <> org.example.be.entity.finance.TuitionInvoice.Status.VOID
+              and i.feeModel <> org.example.be.entity.finance.FeeModel.PREPAID_PACKAGE
+            """)
+    boolean existsOverlapping(Long enrollmentId, LocalDate start, LocalDate end);
+
     /** A student's invoices with the given statuses across all teachers, newest period first. */
     List<TuitionInvoice> findByStudentIdAndInvoiceStatusInOrderByBillingPeriodStartDesc(
             Long studentId, Collection<TuitionInvoice.Status> statuses);

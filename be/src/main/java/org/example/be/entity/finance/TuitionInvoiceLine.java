@@ -49,6 +49,10 @@ public class TuitionInvoiceLine extends BaseEntity {
     @Column(name = "related_surcharge_id")
     private Long relatedSurchargeId;
 
+    /** Payment that triggered an early-payment discount line; such a line is removed when payments are voided. */
+    @Column(name = "related_payment_id")
+    private Long relatedPaymentId;
+
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 }

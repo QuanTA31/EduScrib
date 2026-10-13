@@ -107,8 +107,15 @@ public final class AssessmentDtos {
                                    QuestionUsage usage) {
     }
 
-    /** Attempts whose score changed after the answer key of a question was corrected. */
-    public record RegradeResponse(int attempts, int changedAttempts, int tests) {
+    /**
+     * Attempts whose score changed after the answer key of a question was corrected; {@code exportedTests} are the
+     * affected tests whose scores already sit in a gradebook column (the teacher exports again to update it).
+     */
+    public record RegradeResponse(int attempts, int changedAttempts, int tests, List<ExportedTestRef> exportedTests) {
+    }
+
+    /** A test referenced by id and title. */
+    public record ExportedTestRef(Long testId, String title) {
     }
 
     // ----- random pick -----
@@ -226,7 +233,7 @@ public final class AssessmentDtos {
 
     public record TestEntryResponse(String title, String description, String teacherName, Integer durationMinutes,
                                     Instant opensAt, Instant closesAt, long questionCount, boolean openNow,
-                                    boolean requiresLogin) {
+                                    boolean requiresLogin, Instant serverNow) {
     }
 
     public record StartByLinkRequest(@NotBlank(message = "Nhập mã làm bài") @Size(max = 12) String passcode,
@@ -242,7 +249,8 @@ public final class AssessmentDtos {
 
     /** attemptToken is returned only when the attempt starts (kept by the browser for autosave/submit). */
     public record AttemptSessionResponse(String attemptToken, String testTitle, String takerName, TestAttempt.Status status,
-                                         Instant deadlineAt, Instant serverNow, List<TakeQuestion> questions) {
+                                         Instant deadlineAt, Instant serverNow, List<TakeQuestion> questions,
+                                         boolean resumed) {
     }
 
     /** choiceId null = clear the answer. */
@@ -265,7 +273,7 @@ public final class AssessmentDtos {
     public record AttemptSummaryResponse(Long id, String takerName, Long studentId, String studentName, boolean anonymous,
                                          TestAttempt.Status status, Instant startedAt, Instant submittedAt,
                                          BigDecimal totalScore, BigDecimal maxScore, BigDecimal scoreOutOf10,
-                                         int correctCount, int questionCount, Long durationSeconds) {
+                                         int correctCount, int questionCount, Long durationSeconds, boolean autoMatched) {
     }
 
     public record AttemptAnswerResponse(Long testQuestionId, int number, QuestionResponse question, BigDecimal points,
@@ -282,7 +290,16 @@ public final class AssessmentDtos {
     public record ExportToGradebookRequest(@NotNull Long componentId, @Size(max = 100) String itemName, LocalDate assessedOn) {
     }
 
-    public record ExportToGradebookResponse(Long gradeItemId, int exportedScores, int skippedTakers) {
+    public record ExportToGradebookResponse(Long gradeItemId, int exportedScores, int skippedTakers, boolean updatedExisting) {
+    }
+
+    /** A gradebook column of one class that holds the exported scores of a test; exportedAt may be null. */
+    public record GradebookExportResponse(Long classId, String className, Long componentId, String componentName,
+                                          Long gradeItemId, String itemName, Instant exportedAt) {
+    }
+
+    /** Result of auto-matching anonymous attempts: newly matched and still unmatched submitted attempts. */
+    public record AutoMatchResponse(int matched, int unmatched) {
     }
 
     /** How many takers picked one choice (label A, B, C…). */
@@ -305,7 +322,8 @@ public final class AssessmentDtos {
     public record StudentTestResponse(Long testId, String title, String className, String teacherName,
                                       Integer durationMinutes, Instant opensAt, Instant closesAt, boolean openNow,
                                       int attemptsUsed, int maxAttempts, Long lastAttemptId, TestAttempt.Status lastStatus,
-                                      BigDecimal lastScoreOutOf10, boolean canStart) {
+                                      BigDecimal lastScoreOutOf10, boolean canStart, Test.ScorePolicy scorePolicy,
+                                      int questionCount, boolean resumable) {
     }
 
     /** Rule-based strength per partition from graded test answers (Module 4 light). */

@@ -120,7 +120,13 @@ public final class FinanceDtos {
     public record InvoiceLineRequest(@NotNull TuitionInvoiceLine.Type lineType,
                                      @NotBlank @Size(max = 300) String description,
                                      @NotNull Integer quantity,
-                                     @NotNull Long unitAmount) {
+                                     @NotNull Long unitAmount,
+                                     Long id) {
+
+        /** Line without an id (a new line, or a client that does not send ids). */
+        public InvoiceLineRequest(TuitionInvoiceLine.Type lineType, String description, Integer quantity, Long unitAmount) {
+            this(lineType, description, quantity, unitAmount, null);
+        }
     }
 
     public record UpdateDraftRequest(@NotEmpty @Valid List<InvoiceLineRequest> lines, String note) {
@@ -155,7 +161,13 @@ public final class FinanceDtos {
                                   /** Amount to pay today to earn the early discount; null when it is not available. */
                                   Long earlyPayableAmount,
                                   /** The teacher's PayOS is active and the invoice is open with money left to pay. */
-                                  boolean payosEnabled) {
+                                  boolean payosEnabled,
+                                  /** Bank account to transfer to; null whenever vietQrUrl is null. */
+                                  PayeeAccountResponse payee) {
+    }
+
+    /** Bank account the student transfers to (same values as encoded in the VietQR image URL). */
+    public record PayeeAccountResponse(String bankShortName, String accountNumber, String accountHolderName) {
     }
 
     /**
@@ -167,7 +179,8 @@ public final class FinanceDtos {
                                         boolean overdue, long subtotalAmount, long discountAmount, long totalAmount,
                                         long paidAmount, long remainingAmount, LocalDate dueDate, String note,
                                         String vietQrUrl, List<InvoiceLineResponse> lines, long earlyDiscountAmount,
-                                        LocalDate earlyDiscountUntil, Long earlyPayableAmount, boolean payosEnabled) {
+                                        LocalDate earlyDiscountUntil, Long earlyPayableAmount, boolean payosEnabled,
+                                        PayeeAccountResponse payee) {
     }
 
     /** Outcome of an automatic (PayOS) payment: paymentId null ⇔ rejected, with the reason. */
@@ -185,7 +198,8 @@ public final class FinanceDtos {
                                          int paidCount, int draftCount, int collectedPercent) {
     }
 
-    public record GenerateInvoicesResponse(int created, int skipped, List<InvoiceResponse> invoices) {
+    public record GenerateInvoicesResponse(int created, int skipped, List<InvoiceResponse> invoices, int skippedExisting,
+                                           int skippedPaused, int skippedNoCharge, int skippedPackageBalance) {
     }
 
     public record BankAccountRequest(

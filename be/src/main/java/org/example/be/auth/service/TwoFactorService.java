@@ -89,10 +89,16 @@ public class TwoFactorService {
         return new TwoFactorEnabledResponse(codes);
     }
 
-    /** Turns off the admin's 2FA after a valid code and deletes the recovery codes (audited). */
+    /**
+     * Turns off the admin's 2FA after a valid code and deletes the recovery codes (audited); refused (400) while 2FA is
+     * mandatory for the admin ({@code eduscrib.admin.require-two-factor}).
+     */
     @Transactional
     public void disable(Long userId, String code) {
-        requireAdmin(userId);
+        User user = requireAdmin(userId);
+        if (authService.twoFactorMandatory(user)) {
+            throw ApiException.badRequest("Hệ thống bắt buộc xác thực 2 lớp cho tài khoản quản trị, không thể tắt");
+        }
         UserTwoFactorSettings settings = settingsRepository.findById(userId)
                 .filter(s -> s.getEnabledAt() != null)
                 .orElseThrow(() -> ApiException.badRequest("Xác thực 2 lớp chưa bật"));
@@ -104,17 +110,27 @@ public class TwoFactorService {
         auditLogService.record(userId, null, "TWO_FACTOR_DISABLED", "users", userId, null, Map.of());
     }
 
-    /** Login step 2: authenticator code or a recovery code. */
+    /**
+     * Login step 2: authenticator code or a recovery code. Wrong codes share the password failure counter (5 in a row
+     * lock the account for 15 minutes, 423 while locked); the counter is persisted because ApiException does not roll
+     * back. A right code signs in and clears the counter.
+     */
     @Transactional(noRollbackFor = ApiException.class)
     public AuthResult completeLogin(String challengeToken, String code, String userAgent) {
         Long userId = jwtService.parseTwoFactorChallenge(challengeToken)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Phiên xác thực đã hết hạn, vui lòng đăng nhập lại"));
         UserTwoFactorSettings settings = settingsRepository.findById(userId).filter(s -> s.getEnabledAt() != null)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Phiên xác thực không hợp lệ"));
+        // Row lock: parallel wrong codes must not overwrite each other's failed_login_count
+        User user = userRepository.findLockedById(userId)
+                .filter(u -> u.getDeletedAt() == null)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Phiên xác thực không hợp lệ"));
+        Instant now = Instant.now();
+        authService.requireNotTemporarilyLocked(user, now);
         if (!checkCode(settings, code)) {
+            authService.registerFailedAttempt(user, now);
             throw ApiException.badRequest("Mã xác thực không đúng");
         }
-        User user = userRepository.findById(userId).orElseThrow();
         return authService.signIn(user, userAgent);
     }
 

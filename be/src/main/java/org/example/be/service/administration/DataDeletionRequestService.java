@@ -18,6 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +34,14 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class DataDeletionRequestService {
 
+    /** Internal response deadline: days after the request was filed. */
+    public static final int DEADLINE_DAYS = 20;
+    /** A request is urgent when it is overdue or due within this many days. */
+    public static final int URGENT_DAYS = 3;
+
     private static final Set<Status> OPEN = EnumSet.of(Status.RECEIVED, Status.IN_PROGRESS);
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final String ADMIN_TARGET = "/admin/cleanup?tab=requests";
 
     private final PersonalDataDeletionRequestRepository requestRepository;
     private final UserRepository userRepository;
@@ -52,8 +61,37 @@ public class DataDeletionRequestService {
         PersonalDataDeletionRequest request = new PersonalDataDeletionRequest();
         request.setUserId(userId);
         request.setRequestReason(reason == null || reason.isBlank() ? null : reason.trim());
-        requestRepository.save(request);
+        request = requestRepository.save(request);
+        notifyReceived(userId, request);
         return toResponse(request, false);
+    }
+
+    /**
+     * Tells the admin (in-app + email, without the user's free-text reason) and acknowledges the requester in-app.
+     * Skipped silently for the admin when no admin account exists.
+     */
+    private void notifyReceived(Long userId, PersonalDataDeletionRequest request) {
+        String due = DATE.format(dueAt(request).atZone(properties.zoneId()));
+        userRepository.findFirstByRoleAndDeletedAtIsNull(UserRole.ADMIN).ifPresent(admin -> {
+            String who = jdbc.sql("""
+                            select (case u.role when 'TEACHER' then 'Giáo viên' else 'Học viên' end) || ' ' || coalesce(tp.full_name, st.display_name, u.email, u.username)
+                            from identity.users u
+                            left join profile.teacher_profiles tp on tp.user_id = u.id
+                            left join profile.students st on st.user_id = u.id
+                            where u.id = ?
+                            """).param(userId).query(String.class).optional().orElse("Người dùng");
+            String body = who + " gửi yêu cầu xoá dữ liệu. Hạn xử lý: " + due + ".";
+            notificationService.notify(admin.getId(), "DELETION_REQUEST_RECEIVED", "Có yêu cầu xoá dữ liệu mới", body, ADMIN_TARGET);
+            emailService.queue(admin.getEmail(), admin.getId(), "DELETION_REQUEST_RECEIVED", "Yêu cầu xoá dữ liệu mới — EduScrib",
+                    "Có yêu cầu xoá dữ liệu mới", "Xem yêu cầu", ADMIN_TARGET, body);
+        });
+        notificationService.notify(userId, "DELETION_REQUEST_RECEIVED_ACK", "Đã nhận yêu cầu xoá dữ liệu",
+                "Quản trị viên sẽ phản hồi trước " + due + ".", null);
+    }
+
+    /** Internal response deadline of a request: filing time plus {@link #DEADLINE_DAYS}. */
+    private static Instant dueAt(PersonalDataDeletionRequest r) {
+        return r.getCreatedAt().plus(DEADLINE_DAYS, ChronoUnit.DAYS);
     }
 
     /** The user's own requests, newest first (without other users' data). */
@@ -107,7 +145,7 @@ public class DataDeletionRequestService {
         request.setProcessedAt(Instant.now());
         request.setProcessedByUserId(adminId);
         auditLogService.record(adminId, null, "DELETION_REQUEST_REJECTED", "personal_data_deletion_requests", requestId, null,
-                Map.of("note", note.trim()));
+                Map.of());
         User user = userRepository.findById(request.getUserId()).orElseThrow();
         notificationService.notify(user.getId(), "DELETION_REQUEST_REJECTED", "Yêu cầu xoá dữ liệu bị từ chối", note.trim(), null);
         emailService.queue(user.getEmail(), user.getId(), "DELETION_REQUEST_REJECTED", "Yêu cầu xoá dữ liệu EduScrib",
@@ -150,9 +188,10 @@ public class DataDeletionRequestService {
 
     /** DTO; the requester's role, name and login are added for the admin only. */
     private DeletionRequestResponse toResponse(PersonalDataDeletionRequest r, boolean withUser) {
+        Instant due = OPEN.contains(r.getRequestStatus()) ? dueAt(r) : null;
         if (!withUser) {
             return new DeletionRequestResponse(r.getId(), r.getRequestStatus(), r.getRequestReason(), r.getAdminNote(),
-                    r.getCreatedAt(), r.getProcessedAt(), null, null, null, null);
+                    r.getCreatedAt(), r.getProcessedAt(), null, null, null, null, due);
         }
         Map<String, Object> user = jdbc.sql("""
                         select u.role, coalesce(u.email, u.username) as login, coalesce(tp.full_name, st.display_name) as display_name
@@ -163,6 +202,6 @@ public class DataDeletionRequestService {
                         """).param(r.getUserId()).query().singleRow();
         return new DeletionRequestResponse(r.getId(), r.getRequestStatus(), r.getRequestReason(), r.getAdminNote(),
                 r.getCreatedAt(), r.getProcessedAt(), r.getUserId(), UserRole.valueOf((String) user.get("role")),
-                (String) user.get("display_name"), (String) user.get("login"));
+                (String) user.get("display_name"), (String) user.get("login"), due);
     }
 }

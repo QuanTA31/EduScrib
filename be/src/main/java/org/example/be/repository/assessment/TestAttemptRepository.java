@@ -24,6 +24,11 @@ public interface TestAttemptRepository extends JpaRepository<TestAttempt, Long> 
     @Query("select count(a) from TestAttempt a where a.testId = :testId and lower(a.takerName) = lower(:name) and a.studentId is null")
     long countByTestAndName(Long testId, String name);
 
+    /** Anonymous in-progress attempts of a test under the same name (case-insensitive), newest first, for resuming by link. */
+    @Query("select a from TestAttempt a where a.testId = :testId and lower(a.takerName) = lower(:name) and a.studentId is null "
+            + "and a.attemptStatus = org.example.be.entity.assessment.TestAttempt.Status.IN_PROGRESS order by a.startedAt desc")
+    List<TestAttempt> findInProgressByTestAndName(Long testId, String name);
+
     /** Counts a signed-in student's attempts of a test. */
     long countByTestIdAndStudentId(Long testId, Long studentId);
 

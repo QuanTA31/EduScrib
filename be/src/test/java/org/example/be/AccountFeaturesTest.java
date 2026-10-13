@@ -290,10 +290,10 @@ class AccountFeaturesTest extends IntegrationTest {
         Long teacher = teacherWithPaidPlan();
         lapseSubscription(teacher);
         billingService.expireOnStartup();
-        String status = jdbc.sql("select subscription_status from subscription.teacher_subscriptions where teacher_id = ? order by id desc limit 1")
+        String status = jdbc.sql("select s.subscription_status from subscription.teacher_subscriptions s join subscription.subscription_plans p on p.id = s.plan_id where s.teacher_id = ? and p.plan_code = 'STUDIO'")
                 .param(teacher).query(String.class).single();
         assertThat(status).isEqualTo("EXPIRED");
-        long notifications = jdbc.sql("select count(*) from notification.notifications where user_id = ? and notification_type = 'SUBSCRIPTION_EXPIRED'")
+        long notifications = jdbc.sql("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = 'SUBSCRIPTION_EXPIRED'")
                 .param(teacher).query(Long.class).single();
         assertThat(notifications).isEqualTo(1L);
         var plan = subscriptionService.teacherPlan(teacher);
@@ -321,7 +321,7 @@ class AccountFeaturesTest extends IntegrationTest {
         Long teacher = createTeacher("Cô Góp Ý");
         FeedbackResponse submitted = feedbackService.submit(teacher,
                 new SubmitFeedbackRequest(UserFeedback.Type.BUG_REPORT, "Lỗi lịch", "Không lưu được lịch", null), "JUnit");
-        feedbackService.update(submitted.id(), new UpdateFeedbackRequest(UserFeedback.Status.IN_REVIEW, "Ghi chú nội bộ"));
+        feedbackService.update(adminId, submitted.id(), new UpdateFeedbackRequest(UserFeedback.Status.IN_REVIEW, "Ghi chú nội bộ"));
         feedbackService.reply(adminId, submitted.id(), "Đang kiểm tra");
 
         assertThat(feedbackService.search(null, null)).filteredOn(f -> f.id().equals(submitted.id()))
@@ -338,5 +338,169 @@ class AccountFeaturesTest extends IntegrationTest {
         mockMvc.perform(get("/api/v1/feedback/mine").header("Authorization", bearer(otherTeacher, UserRole.TEACHER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Autowired
+    private org.example.be.service.administration.AdminBootstrap adminBootstrap;
+
+    /** Returns the admin user id. */
+    private Long adminId() {
+        return jdbc.sql("select id from identity.users where role = 'ADMIN'").query(Long.class).single();
+    }
+
+    /** Returns the admin email. */
+    private String adminEmail() {
+        return jdbc.sql("select email from identity.users where id = ?").param(adminId()).query(String.class).single();
+    }
+
+    /** Enables 2FA for the admin and returns the TOTP secret. */
+    private String enableAdminTwoFactor() {
+        String secret = twoFactorService.startSetup(adminId()).secret();
+        twoFactorService.enable(adminId(), Totp.code(secret, Instant.now()));
+        return secret;
+    }
+
+    /** Five wrong admin passwords lock the admin; the sixth, correct, attempt gets 423. */
+    @Test
+    void adminIsLockedAfterFiveWrongPasswords() {
+        String email = adminEmail();
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> authService.login(new LoginRequest(email, "Sai@12345"), null))
+                    .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
+        }
+        assertThatThrownBy(() -> authService.login(new LoginRequest(email, "Admin@12345"), null))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(423));
+        entityManager.flush();
+        assertThat(jdbc.sql("select locked_until > now() from identity.users where id = ?").param(adminId())
+                .query(Boolean.class).single()).isTrue();
+    }
+
+    /** Five wrong 2FA codes lock the account: a right code and a right password then both get 423. */
+    @Test
+    void wrongTwoFactorCodesLockTheAdmin() {
+        String secret = enableAdminTwoFactor();
+        String email = adminEmail();
+        String challenge = authService.login(new LoginRequest(email, "Admin@12345"), null).response().challengeToken();
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> twoFactorService.completeLogin(challenge, "000000", null))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(400));
+        }
+        String good = Totp.code(secret, Instant.now().plusSeconds(30));
+        assertThatThrownBy(() -> twoFactorService.completeLogin(challenge, good, null))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(423));
+        assertThatThrownBy(() -> authService.login(new LoginRequest(email, "Admin@12345"), null))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(423));
+    }
+
+    /** The password step does not clear the counter: 4 wrong codes, a fresh password login, 1 more wrong code locks. */
+    @Test
+    void passwordStepDoesNotResetTheTwoFactorCounter() {
+        enableAdminTwoFactor();
+        String email = adminEmail();
+        String challenge = authService.login(new LoginRequest(email, "Admin@12345"), null).response().challengeToken();
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(() -> twoFactorService.completeLogin(challenge, "000000", null)).isInstanceOf(ApiException.class);
+        }
+        String second = authService.login(new LoginRequest(email, "Admin@12345"), null).response().challengeToken();
+        assertThatThrownBy(() -> twoFactorService.completeLogin(second, "000000", null)).isInstanceOf(ApiException.class);
+        entityManager.flush();
+        assertThat(jdbc.sql("select locked_until > now() from identity.users where id = ?").param(adminId())
+                .query(Boolean.class).single()).isTrue();
+    }
+
+    /** Once the lock expires a correct login + code succeeds and the counter is cleared. */
+    @Test
+    void lockExpiryAllowsLoginAndClearsTheCounter() {
+        String secret = enableAdminTwoFactor();
+        String email = adminEmail();
+        String challenge = authService.login(new LoginRequest(email, "Admin@12345"), null).response().challengeToken();
+        assertThatThrownBy(() -> twoFactorService.completeLogin(challenge, "000000", null)).isInstanceOf(ApiException.class);
+        entityManager.flush();
+        jdbc.sql("update identity.users set locked_until = now() - interval '1 minute' where id = ?").param(adminId()).update();
+        entityManager.clear();
+        String again = authService.login(new LoginRequest(email, "Admin@12345"), null).response().challengeToken();
+        String code = Totp.code(secret, Instant.now().plusSeconds(30));
+        assertThat(twoFactorService.completeLogin(again, code, null).response().accessToken()).isNotBlank();
+        entityManager.flush();
+        assertThat(jdbc.sql("select failed_login_count from identity.users where id = ?").param(adminId())
+                .query(Integer.class).single()).isZero();
+    }
+
+    @Autowired
+    private jakarta.persistence.EntityManager entityManager;
+
+    /** Forgot-password for the admin sends no email and creates no token (still returns normally). */
+    @Test
+    void forgotPasswordIsIgnoredForTheAdmin() {
+        String email = adminEmail();
+        passwordResetService.requestReset(email);
+        assertThat(emailRepository.findAll()).noneMatch(e -> email.equals(e.getRecipientEmail())
+                && "PASSWORD_RESET".equals(e.getEmailTemplate()));
+        assertThat(jdbc.sql("select count(*) from identity.password_reset_tokens where user_id = ?").param(adminId())
+                .query(Long.class).single()).isZero();
+    }
+
+    /** A reset token that exists for the admin is rejected and the password stays. */
+    @Test
+    void resetTokenOfTheAdminIsRejected() {
+        String raw = "admin-token-" + UUID.randomUUID();
+        jdbc.sql("insert into identity.password_reset_tokens (user_id, token_hash, expires_at) values (?, ?, now() + interval '1 hour')")
+                .param(adminId()).param(org.example.be.util.SecureTokens.sha256Hex(raw)).update();
+        assertThatThrownBy(() -> passwordResetService.resetPassword(raw, "Another@12345")).isInstanceOf(ApiException.class);
+        assertThat(authService.login(new LoginRequest(adminEmail(), "Admin@12345"), null).response().accessToken()).isNotBlank();
+    }
+
+    /** A student on a teacher-issued temporary password gets a restricted token until the password is changed. */
+    @Test
+    void temporaryPasswordTokenIsRestrictedUntilPasswordChange() throws Exception {
+        Long teacher = createTeacher("Cô Mật Khẩu Tạm");
+        ClassDetailResponse cls = createClass(teacher, "Lớp mật khẩu", FeeModel.PER_SESSION, 100_000, LocalDate.now().minusWeeks(1));
+        Long[] student = createStudentAccount("Học viên tạm");
+        enrollAccount(teacher, student[1], cls.id(), LocalDate.now().minusDays(3));
+        String username = jdbc.sql("select username from identity.users where id = ?").param(student[0]).query(String.class).single();
+        String temporary = teacherStudentService.resetStudentPassword(teacher, student[1]).temporaryPassword();
+
+        String token = "Bearer " + authService.login(new LoginRequest(username, temporary), null).response().accessToken();
+        mockMvc.perform(get("/api/v1/student/overview").header("Authorization", token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        mockMvc.perform(get("/api/v1/auth/me").header("Authorization", token)).andExpect(status().isOk());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/change-password")
+                        .header("Authorization", token).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"MatKhau@12345\"}"))
+                .andExpect(status().isOk());
+        String fresh = "Bearer " + authService.login(new LoginRequest(username, "MatKhau@12345"), null).response().accessToken();
+        mockMvc.perform(get("/api/v1/student/overview").header("Authorization", fresh)).andExpect(status().isOk());
+    }
+
+    /** ADMIN_RESET_PASSWORD recovery: new password works, change forced, sessions revoked, audited once. */
+    @Test
+    void serverSideAdminPasswordResetRevokesSessionsAndAuditsOnce() {
+        String email = adminEmail();
+        authService.login(new LoginRequest(email, "Admin@12345"), null); // creates a refresh token
+        adminBootstrap.resetAdminPassword("NewAdmin@123");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(jdbc.sql("select count(*) from identity.refresh_tokens where user_id = ? and revoked_at is null")
+                .param(adminId()).query(Long.class).single()).isZero();
+        assertThat(authService.login(new LoginRequest(email, "NewAdmin@123"), null).response().user().mustChangePassword()).isTrue();
+        long audits = jdbc.sql("select count(*) from administration.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
+                .query(Long.class).single();
+        assertThat(audits).isEqualTo(1);
+        adminBootstrap.resetAdminPassword("NewAdmin@123");
+        assertThat(jdbc.sql("select count(*) from administration.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
+                .query(Long.class).single()).isEqualTo(audits);
+    }
+
+    /** A weak ADMIN_RESET_PASSWORD does not throw (the app still starts) and leaves the password unchanged. */
+    @Test
+    void weakServerResetPasswordIsIgnoredWithoutError() {
+        adminBootstrap.resetAdminPassword("123");
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(authService.login(new LoginRequest(adminEmail(), "Admin@12345"), null).response().accessToken()).isNotBlank();
+        assertThat(jdbc.sql("select count(*) from administration.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
+                .query(Long.class).single()).isZero();
     }
 }

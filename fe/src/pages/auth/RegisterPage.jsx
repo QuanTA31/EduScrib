@@ -103,13 +103,13 @@ function StudentForm() {
     )
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5" noValidate>
-      <Field label="Tên hiển thị" hint="Tên thật để thầy cô nhận ra bạn" error={formState.errors.displayName?.message} required>
+      <Field label="Tên học viên" hint="Tên của con nếu bạn là phụ huynh — thầy cô dùng tên này để nhận ra học viên" error={formState.errors.displayName?.message} required>
         {(id) => (
           <Input
             id={id}
             icon={UserRound}
             placeholder="Ví dụ: Nguyễn Minh Anh"
-            {...register('displayName', { required: 'Vui lòng nhập tên hiển thị' })}
+            {...register('displayName', { required: 'Vui lòng nhập tên học viên' })}
           />
         )}
       </Field>

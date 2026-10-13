@@ -35,13 +35,13 @@ export default function WelcomePage() {
           }),
         )}
       >
-        <Field label="Tên hiển thị" hint="Ví dụ: Nguyễn Minh Anh – lớp 6A" error={formState.errors.displayName?.message} required>
+        <Field label="Tên học viên" hint="Tên của con nếu bạn là phụ huynh. Ví dụ: Nguyễn Minh Anh – lớp 6A" error={formState.errors.displayName?.message} required>
           {(id) => (
             <Input
               id={id}
               icon={UserRound}
               autoFocus
-              {...register('displayName', { required: 'Vui lòng nhập tên hiển thị', maxLength: 100 })}
+              {...register('displayName', { required: 'Vui lòng nhập tên học viên', maxLength: 100 })}
             />
           )}
         </Field>

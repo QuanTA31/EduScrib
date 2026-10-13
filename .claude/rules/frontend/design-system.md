@@ -51,6 +51,7 @@ Phong cách: **SaaS giáo dục hiện đại, mềm mại** — nền slate r�
 - **Field / Input**: `rounded-xl`, cao ~48px, focus ring indigo nhạt; `Input icon={...}` cho icon đầu ô; `PasswordInput` (hiện/ẩn) + `PasswordStrength`.
 - **RadialProgress**: vòng tiến độ gradient indigo, `inverted` khi đặt trên nền indigo/tối.
 - **Modal**: `rounded-3xl`, overlay `bg-night/45`; bottom sheet trên mobile.
+- **ConfirmDialog**: bọc `Modal size="sm"`, nút Huỷ (`secondary`) + xác nhận (`danger`/`solid` theo `tone`); dùng thay `window.confirm`, không tự đóng.
 - **DataTable**: header nền token table-head (#eef0f6, đậm hơn canvas một bậc để tách khỏi hàng bộ lọc) chữ hoa nhỏ, hover dòng `primary-soft`; mobile thành card.
 - **Thẻ hero**: gradient `from-primary via-[#5b4ef0] to-[#7c3aed]` (hoặc `from-night` cho banner tối), chữ trắng, nút `light` — dùng cho "lớp học tiếp theo", phiếu học phí cần đóng, tổng kết điểm.
 - Icon lucide 16–22px, stroke 1.6–2. Avatar chữ cái đầu (không dùng ảnh stock).
@@ -63,6 +64,7 @@ Phong cách: **SaaS giáo dục hiện đại, mềm mại** — nền slate r�
 
 ## Nội dung — không đưa vào UI dù Stitch có vẽ
 - Tính năng AI, Zalo ZNS, SMS, QR điểm danh động, chống chuyển tab, "giám sát AI" — sản phẩm chỉ có email + thông báo trong app (`product/features-no-paid-ai.md`).
+- Không quảng cáo tính năng chưa có: tự luận/rubric, đề ma trận, bản đồ/radar năng lực, nhắc lịch tự động; badge gói không ghi "Phổ biến nhất" khi chưa có số liệu.
 - Số liệu/chứng nhận bịa (số giáo viên tin dùng, % uptime, "chuẩn ISO", hotline giả); tên "Educo" — thương hiệu luôn là **EduScrib**.
 
 ## Chung

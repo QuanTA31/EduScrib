@@ -18,6 +18,7 @@ import org.example.be.dto.finance.FinanceDtos.InvoiceLineRequest;
 import org.example.be.dto.finance.FinanceDtos.InvoiceLineResponse;
 import org.example.be.dto.finance.FinanceDtos.InvoiceResponse;
 import org.example.be.dto.finance.FinanceDtos.InvoiceSummaryResponse;
+import org.example.be.dto.finance.FinanceDtos.PayeeAccountResponse;
 import org.example.be.dto.finance.FinanceDtos.PaymentRequest;
 import org.example.be.dto.finance.FinanceDtos.PaymentResponse;
 import org.example.be.dto.finance.FinanceDtos.PublicInvoiceResponse;
@@ -57,11 +58,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.text.NumberFormat;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -198,7 +201,13 @@ public class InvoiceService {
 
     // ----- generation -----
 
-    /** Creates DRAFT invoices for every current enrollment of the class for the period (skips existing ones). */
+    /**
+     * Creates DRAFT invoices for every enrollment of the class active in the period. Enrollments outside the period
+     * are ignored (not counted); the others are skipped, and counted per reason, when the student is paused, already
+     * has an invoice for the same period (monthly/per-session: any overlapping period), still has package sessions
+     * left (prepaid classes) or has nothing to bill (per-session classes: no charged session and no unbilled
+     * adjustment). {@code skipped} is the sum of those reasons.
+     */
     @Transactional
     public GenerateInvoicesResponse generate(Long teacherId, GenerateInvoicesRequest request) {
         Classroom classroom = access.requireClass(teacherId, request.classId());
@@ -207,19 +216,62 @@ public class InvoiceService {
         }
         ClassTuitionPolicy policy = termsService.policyAt(classroom.getId(), request.periodStart())
                 .orElseThrow(() -> ApiException.badRequest("Lớp chưa thiết lập học phí"));
+        LocalDate start = request.periodStart();
+        LocalDate end = request.periodEnd();
+        boolean prepaid = policy.getFeeModel() == FeeModel.PREPAID_PACKAGE;
         List<TuitionInvoice> created = new ArrayList<>();
-        int skipped = 0;
+        int skippedExisting = 0;
+        int skippedPaused = 0;
+        int skippedNoCharge = 0;
+        int skippedPackageBalance = 0;
         for (ClassEnrollment enrollment : enrollmentRepository.findByClassIdAndDeletedAtIsNull(classroom.getId())) {
-            boolean activeInPeriod = !enrollment.getEnrolledOn().isAfter(request.periodEnd())
-                    && (enrollment.getLeftOn() == null || !enrollment.getLeftOn().isBefore(request.periodStart()));
-            if (!activeInPeriod || invoiceRepository.existsForPeriod(enrollment.getId(), request.periodStart(), request.periodEnd())
-                    || (policy.getFeeModel() == FeeModel.PREPAID_PACKAGE && !needsNewPackage(enrollment))) {
-                skipped++;
+            boolean activeInPeriod = !enrollment.getEnrolledOn().isAfter(end)
+                    && (enrollment.getLeftOn() == null || !enrollment.getLeftOn().isBefore(start));
+            if (!activeInPeriod) {
                 continue;
             }
-            created.add(createDraft(classroom, enrollment, policy, request.periodStart(), request.periodEnd()));
+            if (enrollment.getEnrollmentStatus() == ClassEnrollment.Status.PAUSED) {
+                skippedPaused++;
+                continue;
+            }
+            boolean billed = prepaid
+                    ? invoiceRepository.existsForPeriod(enrollment.getId(), start, end)
+                    : invoiceRepository.existsOverlapping(enrollment.getId(), start, end);
+            if (billed) {
+                skippedExisting++;
+                continue;
+            }
+            if (prepaid && !needsNewPackage(enrollment)) {
+                skippedPackageBalance++;
+                continue;
+            }
+            if (policy.getFeeModel() == FeeModel.PER_SESSION && nothingToBill(classroom, enrollment, policy, start, end)) {
+                skippedNoCharge++;
+                continue;
+            }
+            created.add(createDraft(classroom, enrollment, policy, start, end));
         }
-        return new GenerateInvoicesResponse(created.size(), skipped, toResponses(created, false));
+        int skipped = skippedExisting + skippedPaused + skippedNoCharge + skippedPackageBalance;
+        return new GenerateInvoicesResponse(created.size(), skipped, toResponses(created, false), skippedExisting,
+                skippedPaused, skippedNoCharge, skippedPackageBalance);
+    }
+
+    /** Per-session student with no charged session in the period and no unbilled session adjustment up to its end. */
+    private boolean nothingToBill(Classroom classroom, ClassEnrollment enrollment, ClassTuitionPolicy policy,
+                                  LocalDate periodStart, LocalDate periodEnd) {
+        TuitionTerms terms = TuitionTerms.of(policy, overrideRepository.findByEnrollmentId(enrollment.getId()).orElse(null));
+        return chargedSessionCount(classroom, enrollment, terms, periodStart, periodEnd) == 0
+                && adjustmentRepository.findByEnrollmentIdAndAppliedToInvoiceIdIsNullAndDeletedAtIsNullAndEffectiveDateLessThanEqual(
+                        enrollment.getId(), periodEnd).isEmpty();
+    }
+
+    /** Attended sessions of the enrollment in the period (class time zone, inclusive dates) that the terms charge for. */
+    private long chargedSessionCount(Classroom classroom, ClassEnrollment enrollment, TuitionTerms terms,
+                                     LocalDate periodStart, LocalDate periodEnd) {
+        ZoneId zone = ZoneId.of(classroom.getTimezone());
+        return attendanceRepository.findForEnrollmentInRange(enrollment.getId(),
+                        periodStart.atStartOfDay(zone).toInstant(), periodEnd.plusDays(1).atStartOfDay(zone).toInstant())
+                .stream().filter(a -> terms.isCharged(a.getAttendanceStatus())).count();
     }
 
     /** Prepaid students get a new package invoice only when their balance is used up. */
@@ -277,10 +329,7 @@ public class InvoiceService {
             case PREPAID_PACKAGE -> lines.add(line(TuitionInvoiceLine.Type.PACKAGE_FEE,
                     "Gói " + terms.policy().getPackageSessionCount() + " buổi", 1, fee));
             case PER_SESSION -> {
-                ZoneId zone = ZoneId.of(classroom.getTimezone());
-                long charged = attendanceRepository.findForEnrollmentInRange(enrollment.getId(),
-                                periodStart.atStartOfDay(zone).toInstant(), periodEnd.plusDays(1).atStartOfDay(zone).toInstant())
-                        .stream().filter(a -> terms.isCharged(a.getAttendanceStatus())).count();
+                long charged = chargedSessionCount(classroom, enrollment, terms, periodStart, periodEnd);
                 lines.add(line(TuitionInvoiceLine.Type.SESSION_FEE, "Số buổi học (" + period + ")", (int) charged, fee));
             }
         }
@@ -364,15 +413,42 @@ public class InvoiceService {
 
     // ----- draft editing & lifecycle -----
 
-    /** Replaces the lines and note of a draft invoice and recomputes totals. */
+    /**
+     * Replaces the lines and note of a draft invoice and recomputes totals. A line sent with the {@code id} of one of
+     * this invoice's lines keeps its links (adjustment, discounts, surcharge); any other id, or the same id twice, is
+     * rejected (400). Session adjustments billed on this invoice whose line was removed are released so a later
+     * invoice bills them (and they can be deleted).
+     */
     @Transactional
     public InvoiceResponse updateDraft(Long teacherId, Long invoiceId, UpdateDraftRequest request) {
         TuitionInvoice invoice = requireInvoice(teacherId, invoiceId);
         requireStatus(invoice, TuitionInvoice.Status.DRAFT, "Chỉ sửa được phiếu nháp");
-        List<TuitionInvoiceLine> lines = request.lines().stream().map(this::line).toList();
+        Map<Long, TuitionInvoiceLine> previous = lineRepository.findByInvoiceIdOrderByDisplayOrder(invoiceId).stream()
+                .collect(Collectors.toMap(TuitionInvoiceLine::getId, Function.identity()));
+        Set<Long> usedIds = new HashSet<>();
+        List<TuitionInvoiceLine> lines = new ArrayList<>();
+        for (InvoiceLineRequest lineRequest : request.lines()) {
+            TuitionInvoiceLine line = line(lineRequest);
+            if (lineRequest.id() != null) {
+                TuitionInvoiceLine old = previous.get(lineRequest.id());
+                if (old == null || !usedIds.add(lineRequest.id())) {
+                    throw ApiException.badRequest("Dòng phiếu không hợp lệ");
+                }
+                line.setRelatedAdjustmentId(old.getRelatedAdjustmentId());
+                line.setRelatedDiscountId(old.getRelatedDiscountId());
+                line.setRelatedClassDiscountId(old.getRelatedClassDiscountId());
+                line.setRelatedSurchargeId(old.getRelatedSurchargeId());
+            }
+            lines.add(line);
+        }
         lineRepository.deleteByInvoiceId(invoiceId);
         saveLinesAndTotals(invoice, lines);
         invoice.setNote(request.note());
+        Set<Long> keptAdjustments = lines.stream().map(TuitionInvoiceLine::getRelatedAdjustmentId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        adjustmentRepository.findByAppliedToInvoiceIdAndDeletedAtIsNull(invoiceId).stream()
+                .filter(a -> !keptAdjustments.contains(a.getId()))
+                .forEach(a -> a.setAppliedToInvoiceId(null));
         return get(teacherId, invoiceId);
     }
 
@@ -446,12 +522,16 @@ public class InvoiceService {
 
     /**
      * Records a payment entered by the teacher up to the remaining amount, issues a numbered receipt and updates the
-     * invoice status. PAYOS payments are recorded only by the system (400).
+     * invoice status. PAYOS payments are recorded only by the system (400); a payment date in the future (beyond a
+     * 5-minute clock tolerance) is rejected (400); no date means now.
      */
     @Transactional
     public InvoiceResponse recordPayment(Long teacherId, Long invoiceId, PaymentRequest request) {
         if (request.paymentMethod() == TuitionPayment.Method.PAYOS) {
             throw ApiException.badRequest("Thanh toán PayOS được ghi nhận tự động");
+        }
+        if (request.paidAt() != null && request.paidAt().isAfter(Instant.now().plus(Duration.ofMinutes(5)))) {
+            throw ApiException.badRequest("Ngày thu không được ở tương lai");
         }
         TuitionInvoice invoice = requireLockedInvoice(teacherId, invoiceId);
         if (!isOpen(invoice)) {
@@ -561,7 +641,8 @@ public class InvoiceService {
         return new PublicInvoiceResponse(r.invoiceNumber(), r.teacherName(), r.className(), r.studentName(),
                 r.periodStart(), r.periodEnd(), r.status(), r.overdue(), r.subtotalAmount(), r.discountAmount(),
                 r.totalAmount(), r.paidAmount(), r.remainingAmount(), r.dueDate(), r.note(), r.vietQrUrl(), r.lines(),
-                r.earlyDiscountAmount(), r.earlyDiscountUntil(), r.earlyPayableAmount(), r.payosEnabled());
+                r.earlyDiscountAmount(), r.earlyDiscountUntil(), r.earlyPayableAmount(), r.payosEnabled(),
+                r.payee());
     }
 
     /** Issued (non-draft, non-void) invoice of a public payment token; 404 otherwise. */
@@ -602,10 +683,12 @@ public class InvoiceService {
 
     /**
      * When a payment made by the early-payment date leaves no more than the offered discount unpaid, the rest is
-     * written off as a DISCOUNT line ("Ưu đãi đóng sớm") so the invoice becomes paid. The offer is then closed.
+     * written off as a DISCOUNT line ("Ưu đãi đóng sớm") linked to that payment, so the invoice becomes paid. Applied
+     * at most once per invoice (while the line exists); the offer date is kept so voiding payments can restore it.
      */
     private void applyEarlyDiscount(TuitionInvoice invoice, TuitionPayment payment) {
-        if (invoice.getEarlyDiscountAmount() <= 0 || invoice.getEarlyDiscountUntil() == null) {
+        if (invoice.getEarlyDiscountAmount() <= 0 || invoice.getEarlyDiscountUntil() == null
+                || earlyDiscountLine(invoice.getId()).isPresent()) {
             return;
         }
         if (payment.getPaidAt().atZone(properties.zoneId()).toLocalDate().isAfter(invoice.getEarlyDiscountUntil())) {
@@ -618,14 +701,39 @@ public class InvoiceService {
         TuitionInvoiceLine discountLine = line(TuitionInvoiceLine.Type.DISCOUNT,
                 "Ưu đãi đóng sớm (trước " + DAY.format(invoice.getEarlyDiscountUntil()) + ")", 1, -remaining);
         discountLine.setInvoiceId(invoice.getId());
+        discountLine.setRelatedPaymentId(payment.getId());
         discountLine.setDisplayOrder(lineRepository.findByInvoiceIdOrderByDisplayOrder(invoice.getId()).size());
         lineRepository.save(discountLine);
         invoice.setDiscountAmount(invoice.getDiscountAmount() + remaining);
         invoice.setTotalAmount(invoice.getTotalAmount() - remaining);
-        invoice.setEarlyDiscountUntil(null);
     }
 
-    /** Voids a payment (audited) and recalculates the invoice status. */
+    /** The early-payment discount line of an invoice (the only kind of line linked to a payment), if applied. */
+    private Optional<TuitionInvoiceLine> earlyDiscountLine(Long invoiceId) {
+        return lineRepository.findByInvoiceIdOrderByDisplayOrder(invoiceId).stream()
+                .filter(l -> l.getRelatedPaymentId() != null).findFirst();
+    }
+
+    /**
+     * Removes the early-payment discount line of an invoice, if any, and gives its amount back to the total
+     * (total stays subtotal minus discount).
+     */
+    private void removeEarlyDiscount(TuitionInvoice invoice) {
+        Optional<TuitionInvoiceLine> found = earlyDiscountLine(invoice.getId());
+        if (found.isEmpty()) {
+            return;
+        }
+        long amount = Math.abs(found.get().getLineAmount());
+        lineRepository.delete(found.get());
+        lineRepository.flush();
+        invoice.setDiscountAmount(Math.max(0, invoice.getDiscountAmount() - amount));
+        invoice.setTotalAmount(invoice.getSubtotalAmount() - invoice.getDiscountAmount());
+    }
+
+    /**
+     * Voids a payment (audited) and recalculates the invoice: the early-payment discount line (if any) is removed,
+     * re-evaluated against the latest remaining active payment, and the status is refreshed.
+     */
     @Transactional
     public InvoiceResponse voidPayment(Long teacherId, Long invoiceId, Long paymentId, String reason) {
         TuitionInvoice invoice = requireLockedInvoice(teacherId, invoiceId);
@@ -637,7 +745,14 @@ public class InvoiceService {
         auditLogService.record(teacherId, teacherId, "PAYMENT_VOIDED", "tuition_payments", paymentId,
                 Map.of("amount", payment.getAmount()), Map.of("reason", Objects.toString(reason, "")));
         paymentRepository.flush();
+        removeEarlyDiscount(invoice);
         refreshPaymentStatus(invoice);
+        paymentRepository.findByInvoiceIdAndVoidedAtIsNullOrderByPaidAt(invoiceId).stream()
+                .max(Comparator.comparing(TuitionPayment::getPaidAt).thenComparing(TuitionPayment::getId))
+                .ifPresent(latest -> {
+                    applyEarlyDiscount(invoice, latest);
+                    refreshPaymentStatus(invoice);
+                });
         return get(teacherId, invoiceId);
     }
 
@@ -771,6 +886,7 @@ public class InvoiceService {
             List<PaymentResponse> paymentResponses = List.of();
             String teacherName = null;
             String qr = null;
+            PayeeAccountResponse payee = null;
             if (withDetails) {
                 lines = lineRepository.findByInvoiceIdOrderByDisplayOrder(i.getId()).stream()
                         .map(l -> new InvoiceLineResponse(l.getId(), l.getLineType(), l.getDescription(), l.getQuantity(),
@@ -783,8 +899,13 @@ public class InvoiceService {
                 if (remaining > 0 && i.getInvoiceStatus() != TuitionInvoice.Status.DRAFT) {
                     Long early = earlyPayable(i, remaining, today);
                     long qrAmount = early != null && early > 0 ? early : remaining;
-                    qr = bankAccountRepository.findFirstByTeacherIdAndDeletedAtIsNullOrderByDefaultAccountDescCreatedAtAsc(i.getTeacherId())
-                            .map(account -> vietQrUrl(account, qrAmount, i.getInvoiceNumber())).orElse(null);
+                    Optional<TeacherBankAccount> account = bankAccountRepository
+                            .findFirstByTeacherIdAndDeletedAtIsNullOrderByDefaultAccountDescCreatedAtAsc(i.getTeacherId());
+                    if (account.isPresent()) {
+                        qr = vietQrUrl(account.get(), qrAmount, i.getInvoiceNumber());
+                        payee = new PayeeAccountResponse(account.get().getBankShortName(), account.get().getAccountNumber(),
+                                account.get().getAccountHolderName());
+                    }
                 }
             }
             return new InvoiceResponse(i.getId(), i.getInvoiceNumber(), i.getClassId(), classNames.get(i.getClassId()),
@@ -793,7 +914,7 @@ public class InvoiceService {
                     i.getSubtotalAmount(), i.getDiscountAmount(), i.getTotalAmount(), paid, remaining, i.getIssuedAt(),
                     i.getDueDate(), i.getNote(), teacherName, qr, lines, paymentResponses, i.getEarlyDiscountAmount(),
                     i.getEarlyDiscountUntil(), earlyPayable(i, remaining, today),
-                    payosTeachers.contains(i.getTeacherId()) && isOpen(i) && remaining > 0);
+                    payosTeachers.contains(i.getTeacherId()) && isOpen(i) && remaining > 0, payee);
         }).toList();
     }
 

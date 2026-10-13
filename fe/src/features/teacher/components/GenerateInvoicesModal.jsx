@@ -7,6 +7,18 @@ import { Field, Input, Select } from '../../../components/ui/Field.jsx'
 import { useClasses, useGenerateInvoices } from '../api.js'
 import { errorMessage } from '../../../lib/api.js'
 
+/** "2 đang tạm nghỉ, 1 không có buổi tính tiền" — skip reasons with a non-zero count (missing fields = 0). */
+const skipReasons = (r) =>
+  [
+    [r.skippedExisting, 'đã có phiếu trùng/chồng kỳ'],
+    [r.skippedPaused, 'đang tạm nghỉ'],
+    [r.skippedNoCharge, 'không có buổi tính tiền'],
+    [r.skippedPackageBalance, 'còn buổi trong gói'],
+  ]
+    .filter(([count]) => count > 0)
+    .map(([count, label]) => `${count} ${label}`)
+    .join(', ')
+
 /** Creates draft invoices for every student of a class for one period (computed from attendance). */
 export default function GenerateInvoicesModal({ open, onClose, defaultClassId }) {
   const classes = useClasses()
@@ -25,11 +37,10 @@ export default function GenerateInvoicesModal({ open, onClose, defaultClassId })
       { ...v, classId: Number(v.classId) },
       {
         onSuccess: (result) => {
-          toast.success(
-            result.created
-              ? `Đã tạo ${result.created} phiếu nháp${result.skipped ? `, bỏ qua ${result.skipped} (đã có phiếu kỳ này)` : ''}`
-              : 'Không có phiếu mới (các học viên đã có phiếu kỳ này)',
-          )
+          const reasons = skipReasons(result)
+          if (result.created > 0) toast.success(`Đã tạo ${result.created} phiếu nháp${reasons ? ` · bỏ qua: ${reasons}` : ''}`)
+          else if (!result.skipped) toast.info('Lớp chưa có học viên trong kỳ này')
+          else toast.info(`Không có phiếu mới — bỏ qua: ${reasons || `${result.skipped} học viên`}`)
           onClose()
         },
         onError: (e) => toast.error(errorMessage(e)),

@@ -6,12 +6,12 @@ import { Reveal, RevealGroup, RevealItem } from '../../../components/ui/Reveal.j
 // Placeholder quotes until real customer stories are collected
 const STORIES = [
   {
-    quote: 'Trước đây mỗi tối tôi mất cả tiếng để nhắn tin nhắc học phí và lịch học. Giờ hệ thống tự làm, tôi chỉ việc soạn bài.',
+    quote: 'Trước đây mỗi tối tôi mất cả tiếng nhắn tin nhắc học phí. Giờ phiếu học phí có sẵn mã VietQR để phụ huynh chuyển khoản, tôi chỉ việc soạn bài.',
     name: 'Giáo viên A',
     role: 'Gia sư · Ví dụ minh hoạ',
   },
   {
-    quote: 'Bản đồ năng lực cho tôi thấy rõ học viên hổng phần nào. Phụ huynh xem báo cáo tháng xong là tin tưởng hẳn.',
+    quote: 'Báo cáo tháng cho tôi thấy rõ học viên còn yếu phần kiến thức nào. Phụ huynh xem báo cáo xong là tin tưởng hẳn.',
     name: 'Giáo viên B',
     role: 'Luyện thi · Ví dụ minh hoạ',
   },

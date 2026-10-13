@@ -5,21 +5,21 @@ import { Reveal } from '../../../components/ui/Reveal.jsx'
 const FEED = [
   { icon: CircleCheck, tone: 'text-primary', label: 'Điểm danh có mặt:', text: 'Lớp A lúc 18:02 (đúng giờ)' },
   { icon: Star, tone: 'text-accent-strong', label: 'Kiểm tra 15 phút:', text: 'Đạt 9,5/10' },
-  { icon: ReceiptText, tone: 'text-success', label: 'Học phí tháng 10:', text: 'Đã thanh toán qua VietQR' },
+  { icon: ReceiptText, tone: 'text-success', label: 'Học phí tháng 10:', text: 'Đã đóng đủ' },
 ]
 
 const POINTS = [
   {
     icon: BellRing,
     tile: 'bg-primary-soft text-primary',
-    title: 'Lịch học & nhắc lịch tự động',
-    text: 'Học viên xem lịch, buổi bù, link phòng học; nhắc lịch và hạn nộp bài qua thông báo trong app và email.',
+    title: 'Lịch học & thông báo',
+    text: 'Học viên xem lịch, buổi bù, link phòng học và thêm lịch vào Google Calendar hoặc iPhone; nhận thông báo trong app khi có bài kiểm tra, tài liệu, điểm, phiếu học phí và báo cáo tháng mới.',
   },
   {
     icon: FileBarChart,
     tile: 'bg-accent-soft text-accent-strong',
     title: 'Báo cáo tháng & học phí rõ ràng',
-    text: 'Chuyên cần, điểm trung bình, chủ đề mạnh/yếu và nhận xét của giáo viên; phiếu học phí kèm mã VietQR.',
+    text: 'Chuyên cần, điểm trung bình, mức nắm vững từng phần kiến thức và nhận xét của giáo viên; phiếu học phí kèm mã VietQR.',
   },
 ]
 
@@ -54,7 +54,7 @@ export default function StudentPortal() {
               ))}
             </ul>
             <p className="mt-2 flex items-center justify-center gap-1 text-sm font-bold text-primary">
-              Xem bảng điểm & bản đồ năng lực <ChevronRight className="size-4" strokeWidth={2} />
+              Xem bảng điểm & báo cáo tháng <ChevronRight className="size-4" strokeWidth={2} />
             </p>
           </div>
         </Reveal>

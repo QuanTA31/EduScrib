@@ -20,6 +20,8 @@ import java.util.Optional;
 public class JwtService {
 
     private static final String TWO_FACTOR_PURPOSE = "2fa";
+    private static final String PASSWORD_CHANGE_CLAIM = "pwd";
+    private static final String TWO_FACTOR_SETUP_CLAIM = "tfa";
 
     private final SecretKey key;
     private final int accessTokenMinutes;
@@ -34,12 +36,29 @@ public class JwtService {
         this.accessTokenMinutes = properties.security().accessTokenMinutes();
     }
 
-    /** Signs a short-lived access token with the user id and role. */
+    /** Signs a short-lived, unrestricted access token with the user id and role (also used by test helpers). */
     public String createAccessToken(Long userId, UserRole role) {
+        return createAccessToken(userId, role, false, false);
+    }
+
+    /**
+     * Signs a short-lived access token with the user id and role; the {@code pwd} / {@code tfa} claims (added only when
+     * true) make {@link JwtAuthenticationFilter} block everything but the auth endpoints until the password is changed
+     * or the admin has enabled 2FA.
+     */
+    public String createAccessToken(Long userId, UserRole role, boolean passwordChangeRequired,
+                                    boolean twoFactorSetupRequired) {
         Instant now = Instant.now();
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .setSubject(userId.toString())
-                .claim("role", role.name())
+                .claim("role", role.name());
+        if (passwordChangeRequired) {
+            builder.claim(PASSWORD_CHANGE_CLAIM, true);
+        }
+        if (twoFactorSetupRequired) {
+            builder.claim(TWO_FACTOR_SETUP_CLAIM, true);
+        }
+        return builder
                 .setIssuedAt(Date.from(now))
                 .setExpiration(Date.from(now.plus(accessTokenMinutes, ChronoUnit.MINUTES)))
                 .signWith(key, SignatureAlgorithm.HS256)
@@ -71,13 +90,21 @@ public class JwtService {
 
     /** Principal from a valid access token; challenge tokens are rejected. */
     public Optional<AuthenticatedUser> parseAccessToken(String token) {
+        return parseAccess(token).map(ParsedAccessToken::user);
+    }
+
+    /** Principal plus the {@code pwd} / {@code tfa} restrictions from a valid access token; challenge tokens are rejected. */
+    public Optional<ParsedAccessToken> parseAccess(String token) {
         try {
             Claims claims = Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
             if (claims.get("purpose") != null) {
                 return Optional.empty(); // challenge tokens are never access tokens
             }
-            return Optional.of(new AuthenticatedUser(Long.valueOf(claims.getSubject()),
-                    UserRole.valueOf(claims.get("role", String.class))));
+            AuthenticatedUser user = new AuthenticatedUser(Long.valueOf(claims.getSubject()),
+                    UserRole.valueOf(claims.get("role", String.class)));
+            return Optional.of(new ParsedAccessToken(user,
+                    Boolean.TRUE.equals(claims.get(PASSWORD_CHANGE_CLAIM, Boolean.class)),
+                    Boolean.TRUE.equals(claims.get(TWO_FACTOR_SETUP_CLAIM, Boolean.class))));
         } catch (JwtException | IllegalArgumentException ex) {
             return Optional.empty();
         }

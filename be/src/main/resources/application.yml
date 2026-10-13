@@ -54,6 +54,10 @@ eduscrib:
     # The single admin account is created on first start from these values (see AdminBootstrap).
     email: ${ADMIN_EMAIL:}
     initial-password: ${ADMIN_INITIAL_PASSWORD:}
+    # The admin must enable 2FA before using the admin area (turned off in the dev/test profiles only).
+    require-two-factor: true
+    # Out-of-app password recovery: set ADMIN_RESET_PASSWORD, restart once, then remove the variable.
+    reset-password: ${ADMIN_RESET_PASSWORD:}
   schedule:
     generation-weeks-ahead: 8
   # Base URL of the web app, used in email links and iCal feeds

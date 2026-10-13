@@ -25,6 +25,9 @@ public interface SessionCountAdjustmentRepository extends JpaRepository<SessionC
     /** Active, not yet billed adjustments of several enrollments. */
     List<SessionCountAdjustment> findByEnrollmentIdInAndAppliedToInvoiceIdIsNullAndDeletedAtIsNull(Collection<Long> enrollmentIds);
 
+    /** Active adjustments currently billed on the invoice. */
+    List<SessionCountAdjustment> findByAppliedToInvoiceIdAndDeletedAtIsNull(Long invoiceId);
+
     /** Detaches adjustments from an invoice that is deleted or voided so they are billed again. */
     @Modifying
     @Query("update SessionCountAdjustment a set a.appliedToInvoiceId = null where a.appliedToInvoiceId = :invoiceId")

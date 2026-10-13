@@ -127,8 +127,14 @@ class BusinessRulesTest extends IntegrationTest {
 
         // final = (8 * 40 + 7.25 * 60) / 100 = 7.55, visible only after the final grade is published
         assertThat(gradebookService.gradebook(teacher, classroom.id()).rows().getFirst().finalScore()).isEqualByComparingTo("7.55");
+        // "Thi" is still hidden, so the final grade cannot be published yet (400, see GradebookPublicationTest)
+        gradebookService.setPublished(teacher, exam.id(), true);
         gradebookService.setFinalPublished(teacher, classroom.id(), true);
         assertThat(gradebookService.forStudent(student[1]).getFirst().finalScore()).isEqualByComparingTo("7.55");
+
+        // hiding a component auto-hides the final grade for the student
+        gradebookService.setPublished(teacher, exam.id(), false);
+        assertThat(gradebookService.forStudent(student[1]).getFirst().finalScore()).isNull();
     }
 
     /** Students can log in with a username; teachers cannot have a username. */

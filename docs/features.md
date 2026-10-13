@@ -53,8 +53,8 @@
 - **Học phí riêng từng học viên:** mức riêng, tăng (phụ thu) / giảm theo % hoặc số tiền trong khoảng ngày; thêm/bớt buổi tính theo mô hình (xem `README.md`). Gói trả trước tự trừ buổi theo điểm danh, cho phép "nợ buổi".
 - **Điều chỉnh số buổi (+/−) có lý do** cho từng học viên/kỳ (dạy thêm, lịch chưa cập nhật); có lịch sử.
 - **Giảm học phí:** theo % hoặc số tiền, theo học viên/lớp, có thời hạn hoặc vĩnh viễn; miễn phí một số buổi.
-- Lập phiếu học phí theo kỳ (tự tính từ điểm danh + điều chỉnh + giảm giá, giáo viên xem/sửa trước khi chốt); số tiền lưu snapshot.
-- Ghi nhận thanh toán (chuyển khoản/tiền mặt/khác), thanh toán một phần, đánh dấu đã đóng.
+- Lập phiếu học phí theo kỳ (tự tính từ điểm danh + điều chỉnh + giảm giá, giáo viên xem/sửa trước khi chốt); số tiền lưu snapshot. Học viên **tạm nghỉ** không được lập phiếu theo kỳ (kể cả lớp theo buổi có buổi đã học — mở lại "Đang học" rồi lập lại); lớp theo buổi bỏ qua học viên không có buổi tính tiền và không có điều chỉnh; lớp tháng/buổi không cho kỳ thu **chồng lấn** kỳ đã lập. "Miễn phí N buổi" chỉ dùng cho lớp theo buổi (lớp tháng dùng giảm %/số tiền, lớp gói dùng "Thêm/bớt buổi").
+- Ghi nhận thanh toán (chuyển khoản/tiền mặt/khác) kèm **ngày thu** (không được ở tương lai), thanh toán một phần, đánh dấu đã đóng. Huỷ một khoản thu → gỡ dòng "Ưu đãi đóng sớm" (nếu có) và xét lại ưu đãi theo các khoản còn lại.
 - Phiếu thu PDF + mã VietQR (cần tài khoản ngân hàng của giáo viên); học viên (và phụ huynh xem chung) xem học phí của từng giáo viên.
 - **Thanh toán online PayOS (2026-10-12):** giáo viên kết nối tài khoản PayOS riêng ở Cài đặt (tiền vào thẳng tài khoản giáo viên; khoá lưu mã hoá, chỉ hiện 4 ký tự cuối; hệ thống tự đăng ký webhook riêng của giáo viên, chỉ bật cho học viên khi webhook đã xác minh). Học viên bấm "Thanh toán qua PayOS" ở `/learn/tuition`; giáo viên gửi link công khai `/pay/:token` cho người trả (kể cả học viên không tài khoản). Khi PayOS báo nhận tiền (webhook có chữ ký, hoặc đối soát khi người trả quay về trang kết quả) → tự ghi thanh toán hình thức "PayOS" + phiếu thu, cập nhật Đóng một phần/Đã đóng, áp ưu đãi đóng sớm, thông báo giáo viên + học viên. Một khoản tiền chỉ ghi một lần. Tiền đến phiếu đã đóng/đã huỷ hoặc vượt số còn phải thu → không ghi, đánh dấu "cần kiểm tra" (danh sách ở thẻ PayOS trong Cài đặt) và báo giáo viên để ghi tay/hoàn tiền. Giáo viên không ghi tay được hình thức PayOS. Chưa kết nối → VietQR thủ công như cũ.
 - Nhắc nợ tự động (email + in-app) trước/sau hạn, giáo viên tuỳ chỉnh.
@@ -79,7 +79,7 @@
 - Nhập câu hỏi từ ảnh/PDF/Word/.txt: trích chữ (Tesseract.js, pdf.js trên trình duyệt; `.docx` bằng Apache POI) rồi đi qua "Dán nhanh nhiều câu".
 - Tạo đề thủ công hoặc random theo ma trận; giao đề cho lớp/học viên, hẹn giờ, hạn nộp.
 - Làm bài online, chấm tự động; tự luận chấm theo rubric.
-- **Chia sẻ test bằng link + passcode:** người làm không cần tài khoản, nhập passcode rồi nhập tên; giáo viên cấu hình thời gian mở/đóng, số lần làm, bắt buộc đăng nhập hay không, cho xem kết quả hay không; có thể ghép kết quả ẩn danh vào học viên trong lớp (chi tiết `auth.md` mục 4).
+- **Chia sẻ test bằng link + passcode:** người làm không cần tài khoản, nhập passcode rồi nhập tên; giáo viên cấu hình thời gian mở/đóng, số lần làm, bắt buộc đăng nhập hay không, cho xem kết quả hay không; kết quả ẩn danh được **tự ghép** vào học viên lớp được giao khi tên khớp đúng 1 người, nếu không giáo viên ghép tay (chi tiết `auth.md` mục 4). Chuyển điểm vào bảng điểm nhiều lần chỉ cập nhật một cột cho mỗi (lớp, bài).
 - Bài tập về nhà (đính kèm file, nộp bài, nhận xét) `?` — phổ biến ở đối thủ, hiện chưa có trong tài liệu gốc.
 
 ## Module 4 — Phân tích học tập (P2, phụ thuộc Module 3)
@@ -99,6 +99,7 @@ Giáo viên tự định nghĩa các **đầu điểm** và **trọng số %** �
 - Giáo viên tạo/sửa/xoá đầu điểm trong lớp: tên (vd. "Miệng", "15 phút", "Giữa kỳ", "Cuối kỳ"), **trọng số %**, thứ tự hiển thị, ghi chú. **Thang điểm cố định 10** (không cho đổi).
 - **Mỗi đầu điểm gồm số điểm nhỏ do giáo viên tự tạo** (không giới hạn cố định; vd. đầu điểm "15 phút" có 3 điểm nhỏ). Điểm của đầu điểm = **trung bình các điểm nhỏ** rồi nhân trọng số (đề xuất, đang dùng).
 - Kiểm tra tổng trọng số = 100% trước khi tính điểm tổng; đang nhập dở thì cho phép lưu nháp và cảnh báo.
+- Chỉ công bố được điểm tổng khi mọi đầu điểm đã công bố; ẩn một đầu điểm hoặc thêm đầu điểm mới thì điểm tổng tự ẩn (học viên không suy ra được điểm chưa công bố).
 - Sao chép cấu hình đầu điểm từ lớp khác hoặc từ mẫu của giáo viên để tạo lớp nhanh hơn (không mang kỳ chấm điểm — đầu điểm chép sang là "Không theo kỳ").
 - **Kỳ chấm điểm** (2026-10-13): mỗi đầu điểm có thể gắn một kỳ — Không theo kỳ / Ngày / Tuần (Thứ 2 → Chủ nhật) / Tháng / Quý / Năm / Chương trình học (tự chọn từ–đến). Giáo viên chọn một ngày bất kỳ trong kỳ, hệ thống tự lấy trọn kỳ; tiêu đề cột bảng điểm hiện nhãn kỳ ("Tháng 09/2026", "Tuần 38/2026", "Quý 3/2026"…). Kỳ chỉ là nhãn để chọn khi xuất báo cáo — điểm vẫn tính từ các cột điểm của đầu điểm (kể cả chuyên cần: tính trên mọi buổi).
 
@@ -170,12 +171,13 @@ Mục tiêu: quản lý dữ liệu toàn hệ thống và dọn tài khoản kh
 - Xoá tài khoản học viên: xoá thông tin định danh; giữ lại dữ liệu giáo viên đã ghi (điểm danh, phiếu thu) để không làm sai sổ sách (hiện giữ cả tên học viên — chờ người dùng xác nhận).
 - Hồ sơ học viên do giáo viên tạo (không tài khoản): xoá cùng giáo viên hoặc khi giáo viên xoá học viên.
 - Có thể chạy thử (dry run) để xem trước sẽ xoá gì; chạy định kỳ bằng job; có nút khôi phục trong thời gian xoá mềm.
-- Đáp ứng yêu cầu xoá dữ liệu cá nhân (NĐ 13/2023): người dùng có thể yêu cầu xoá, ADMIN xử lý theo cùng quy trình.
+- Đáp ứng yêu cầu xoá dữ liệu cá nhân (NĐ 13/2023): người dùng có thể yêu cầu xoá, ADMIN xử lý theo cùng quy trình. Yêu cầu xoá: admin nhận thông báo + email; hạn xử lý nội bộ 20 ngày, cảnh báo khi còn ≤ 3 ngày; `/admin` có card "Việc cần xử lý" gom thanh toán chờ, yêu cầu xoá, góp ý mới.
 
 **Tài khoản ADMIN (đã chốt): chỉ có duy nhất 1 admin, không có admin phụ**
 - Tài khoản admin có sẵn từ lúc dựng hệ thống (tạo bằng cấu hình/seed khi khởi động lần đầu, mật khẩu ban đầu lấy từ biến môi trường, buộc đổi ở lần đăng nhập đầu; không có luồng đăng ký hay tạo thêm admin).
 - Không ai xoá, khoá, hạ quyền hoặc sửa email/mật khẩu của tài khoản này (kể cả chính nó); job dọn tài khoản không hoạt động **không bao giờ** đụng tới ADMIN.
-- Nếu mất mật khẩu: khôi phục ngoài ứng dụng (đặt lại qua cấu hình/lệnh trên máy chủ).
+- Nếu mất mật khẩu: khôi phục ngoài ứng dụng — đặt biến `ADMIN_RESET_PASSWORD`, khởi động lại 1 lần, xoá biến (buộc đổi mật khẩu ở lần đăng nhập sau, thu hồi mọi phiên, ghi audit). "Quên mật khẩu" qua email không áp dụng cho admin.
+- **Xác thực 2 lớp bắt buộc ở production** (user chốt 13/10/2026; cờ `eduscrib.admin.require-two-factor`, dev/test tắt): admin chưa bật 2FA chỉ vào được `/admin/security` để thiết lập; khi bắt buộc không tắt được 2FA. Sai mật khẩu/mã 2FA 5 lần liên tiếp → tạm khoá 15 phút (áp cả admin; không phải "khoá" tài khoản theo nghĩa trạng thái LOCKED).
 - Ở mức database cần ràng buộc đảm bảo chỉ có một tài khoản ADMIN và không thể xoá (kể cả khi lỗi ở tầng ứng dụng).
 
 **Nhận feedback của người dùng & sửa lỗi hệ thống**

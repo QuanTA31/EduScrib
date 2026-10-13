@@ -37,10 +37,13 @@ public final class AuthDtos {
             @NotBlank @Size(min = 8, max = 128, message = "Mật khẩu tối thiểu 8 ký tự") String newPassword) {
     }
 
-    /** needsDisplayName: a student who signed up with Google must confirm the name teachers will see. */
+    /**
+     * needsDisplayName: a student who signed up with Google must confirm the name teachers will see.
+     * twoFactorMandatory: the admin must keep 2FA on (and set it up before using the admin area).
+     */
     public record MeResponse(Long id, UserRole role, String displayName, String email, String username,
                              boolean mustChangePassword, String publicSlug, boolean needsDisplayName,
-                             boolean twoFactorEnabled, boolean googleLinked) {
+                             boolean twoFactorEnabled, boolean googleLinked, boolean twoFactorMandatory) {
     }
 
     /**

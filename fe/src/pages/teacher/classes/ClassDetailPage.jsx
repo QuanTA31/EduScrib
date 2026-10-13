@@ -484,7 +484,7 @@ function Tuition({ c }) {
   const [selected, setSelected] = useState(null)
   return (
     <div className="flex flex-col gap-5">
-      <ClassDiscountsCard classId={c.id} disabled={c.classStatus === 'CANCELLED'} />
+      <ClassDiscountsCard classId={c.id} feeModel={c.tuitionPolicy?.feeModel} disabled={c.classStatus === 'CANCELLED'} />
       <Card>
         <CardHeader
           title="Phiếu học phí của lớp"
@@ -604,6 +604,16 @@ export default function ClassDetailPage() {
   const { classId } = useParams()
   const classroom = useClass(classId)
   const [tab, setTab] = useState('overview')
+  // Number of unsaved scores reported by the gradebook (0 when it is not open)
+  const [gradesDirty, setGradesDirty] = useState(0)
+
+  /** Switches tab, asking first when the gradebook still holds unsaved scores. */
+  const changeTab = (next) => {
+    if (tab === 'grades' && next !== 'grades' && gradesDirty > 0) {
+      if (!window.confirm(`Còn ${gradesDirty} điểm chưa lưu. Rời khỏi bảng điểm?`)) return
+    }
+    setTab(next)
+  }
 
   return (
     <QueryState query={classroom}>
@@ -616,18 +626,18 @@ export default function ClassDetailPage() {
             <ChevronRight className="size-4" strokeWidth={1.75} />
             <span className="font-semibold text-ink">Chi tiết lớp học</span>
           </nav>
-          <ClassHero c={c} onTab={setTab} />
+          <ClassHero c={c} onTab={changeTab} />
           <Tabs
             tabs={TABS.map((t) => (t.value === 'students' ? { ...t, label: `Học viên (${c.studentCount})` } : t))}
             value={tab}
-            onChange={setTab}
+            onChange={changeTab}
             className="mb-6"
           />
           {tab === 'overview' && <Overview c={c} />}
           {tab === 'sessions' && <Sessions c={c} />}
           {tab === 'students' && <Students c={c} />}
           {tab === 'tuition' && <Tuition c={c} />}
-          {tab === 'grades' && <Gradebook classId={c.id} />}
+          {tab === 'grades' && <Gradebook classId={c.id} onDirtyChange={setGradesDirty} />}
         </>
       )}
     </QueryState>

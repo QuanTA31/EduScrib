@@ -153,7 +153,13 @@ function PriceChangeSection({ t }) {
       validUntil: '',
     },
   })
-  const types = direction === 'increase' ? SURCHARGE_TYPE : DISCOUNT_TYPE
+  // Free sessions only make sense when the class bills per session
+  const types =
+    direction === 'increase'
+      ? SURCHARGE_TYPE
+      : t.feeModel === 'PER_SESSION'
+        ? DISCOUNT_TYPE
+        : Object.fromEntries(Object.entries(DISCOUNT_TYPE).filter(([value]) => value !== 'FREE_SESSIONS'))
   const pending = addDiscount.isPending || addSurcharge.isPending
 
   const items = [
@@ -228,6 +234,9 @@ function PriceChangeSection({ t }) {
                   <p className="font-medium">
                     {item.up ? '+' : '−'} {item.value} <span className="font-normal text-ink-muted">· {item.label}</span>
                   </p>
+                  {!item.up && item.discountType === 'FREE_SESSIONS' && t.feeModel !== 'PER_SESSION' && (
+                    <p className="text-xs text-ink-muted">(không áp dụng cho lớp theo tháng/gói)</p>
+                  )}
                   <p className="text-xs text-ink-muted">
                     {item.reason ? `${item.reason} · ` : ''}từ {date(item.validFrom)}
                     {item.validUntil ? ` đến ${date(item.validUntil)}` : ' (không thời hạn)'}

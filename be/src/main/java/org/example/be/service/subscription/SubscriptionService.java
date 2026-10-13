@@ -3,6 +3,7 @@ package org.example.be.service.subscription;
 import lombok.RequiredArgsConstructor;
 import org.example.be.config.EduscribProperties;
 import org.example.be.exception.ApiException;
+import org.example.be.service.audit.AuditLogService;
 import org.example.be.service.notification.EmailService;
 import org.example.be.service.notification.NotificationService;
 import org.example.be.dto.subscription.SubscriptionDtos.PlanPriceRequest;
@@ -25,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -45,6 +47,7 @@ public class SubscriptionService {
     private final NotificationService notificationService;
     private final EmailService emailService;
     private final EduscribProperties properties;
+    private final AuditLogService auditLogService;
 
     /** Subscribes a new teacher to the default (Free) plan. */
     @Transactional
@@ -194,6 +197,12 @@ public class SubscriptionService {
             effectiveFrom = request.effectiveFrom().atStartOfDay(zone).toInstant();
             announcedAt = now;
         }
+        Long currentPrice = jdbc.sql("""
+                        select price_amount from subscription.subscription_plan_prices
+                        where plan_id = ? and billing_cycle = ? and cancelled_at is null and effective_from <= now()
+                        order by effective_from desc limit 1
+                        """)
+                .params(planId, request.billingCycle()).query(Long.class).optional().orElse(null);
         Long priceId = jdbc.sql("""
                         insert into subscription.subscription_plan_prices
                           (plan_id, billing_cycle, price_amount, effective_from, announced_at, created_by_user_id)
@@ -203,6 +212,16 @@ public class SubscriptionService {
                         java.sql.Timestamp.from(effectiveFrom), announcedAt == null ? null : java.sql.Timestamp.from(announcedAt),
                         adminUserId)
                 .query(Long.class).single();
+        Map<String, Object> oldValues = new LinkedHashMap<>();
+        if (currentPrice != null) {
+            oldValues.put("priceAmount", currentPrice);
+        }
+        Map<String, Object> newValues = new LinkedHashMap<>();
+        newValues.put("plan", planCode);
+        newValues.put("billingCycle", request.billingCycle());
+        newValues.put("priceAmount", request.priceAmount());
+        newValues.put("effectiveFrom", effectiveFrom.atZone(zone).toLocalDate().toString());
+        auditLogService.record(adminUserId, null, "PLAN_PRICE_SCHEDULED", "subscription_plans", planId, oldValues, newValues);
         if (announcedAt != null) {
             announcePriceChange(priceId, planId, request, effectiveFrom);
         }
@@ -258,11 +277,20 @@ public class SubscriptionService {
     }
 
     /**
-     * Inserts or updates the given limits of a plan (null value = unlimited); 400 for an unknown limit code or a
-     * negative value.
+     * Same as {@link #updateLimits(Long, String, Map)} with no acting admin (tests and bootstrap); the audit row, if
+     * any, has a null actor.
      */
     @Transactional
     public PlanResponse updateLimits(String planCode, Map<String, Long> limits) {
+        return updateLimits(null, planCode, limits);
+    }
+
+    /**
+     * Inserts or updates the given limits of a plan (null value = unlimited); 400 for an unknown limit code or a
+     * negative value. Records a {@code PLAN_LIMITS_CHANGED} audit row when at least one limit really changed.
+     */
+    @Transactional
+    public PlanResponse updateLimits(Long adminUserId, String planCode, Map<String, Long> limits) {
         Long planId = planId(planCode);
         limits.forEach((code, value) -> {
             if (!LIMIT_CODES.contains(code)) {
@@ -272,22 +300,52 @@ public class SubscriptionService {
                 throw ApiException.badRequest("Giới hạn không được âm");
             }
         });
+        Map<String, Long> before = limits(planId);
         limits.forEach((code, value) -> jdbc.sql("""
                         insert into subscription.subscription_plan_limits (plan_id, limit_code, limit_value) values (?, ?, ?)
                         on conflict (plan_id, limit_code) do update set limit_value = excluded.limit_value, updated_at = now()
                         """)
                 .params(planId, code, value).update());
+        Map<String, Object> oldValues = new LinkedHashMap<>();
+        Map<String, Object> newValues = new LinkedHashMap<>();
+        oldValues.put("plan", planCode);
+        newValues.put("plan", planCode);
+        limits.forEach((code, value) -> {
+            if (!before.containsKey(code) || !Objects.equals(before.get(code), value)) {
+                oldValues.put(code, before.get(code));
+                newValues.put(code, value);
+            }
+        });
+        if (newValues.size() > 1) {
+            auditLogService.record(adminUserId, null, "PLAN_LIMITS_CHANGED", "subscription_plans", planId, oldValues, newValues);
+        }
         return adminPlan(planId);
     }
 
-    /** Replaces the enabled features of a plan; only UPPER_SNAKE codes are accepted. */
+    /**
+     * Replaces the enabled features of a plan; only UPPER_SNAKE codes are accepted. Records a
+     * {@code PLAN_FEATURES_CHANGED} audit row when the enabled set really changed.
+     */
     @Transactional
-    public PlanResponse updateFeatures(String planCode, List<String> features) {
+    public PlanResponse updateFeatures(Long adminUserId, String planCode, List<String> features) {
         Long planId = planId(planCode);
+        List<String> before = jdbc.sql("select feature_code from subscription.subscription_plan_features where plan_id = ? and is_enabled order by feature_code")
+                .param(planId).query(String.class).list();
         jdbc.sql("delete from subscription.subscription_plan_features where plan_id = ?").param(planId).update();
         features.stream().distinct().filter(code -> code.matches("[A-Z_]{3,50}")).forEach(code -> jdbc.sql(
                         "insert into subscription.subscription_plan_features (plan_id, feature_code) values (?, ?)")
                 .params(planId, code).update());
+        List<String> after = jdbc.sql("select feature_code from subscription.subscription_plan_features where plan_id = ? and is_enabled order by feature_code")
+                .param(planId).query(String.class).list();
+        if (!before.equals(after)) {
+            Map<String, Object> oldValues = new LinkedHashMap<>();
+            oldValues.put("plan", planCode);
+            oldValues.put("features", before);
+            Map<String, Object> newValues = new LinkedHashMap<>();
+            newValues.put("plan", planCode);
+            newValues.put("features", after);
+            auditLogService.record(adminUserId, null, "PLAN_FEATURES_CHANGED", "subscription_plans", planId, oldValues, newValues);
+        }
         return adminPlan(planId);
     }
 

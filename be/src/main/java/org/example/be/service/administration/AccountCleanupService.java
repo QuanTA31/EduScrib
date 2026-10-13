@@ -133,7 +133,16 @@ public class AccountCleanupService {
         return new CleanupPreviewResponse(wouldFlag, wouldFlag.size() + alreadyFlagged, readyForApproval, wouldPurge);
     }
 
-    /** Flags newly inactive accounts and warns flagged ones. Also triggered by the admin ("Quét ngay"). */
+    /** Admin "Quét ngay": runs {@link #scan()} in one transaction and records {@code CLEANUP_SCAN_RUN} in the audit log. */
+    @Transactional
+    public CleanupScanResponse scanNow(Long adminId) {
+        CleanupScanResponse result = scan();
+        auditLogService.record(adminId, null, "CLEANUP_SCAN_RUN", "users", adminId, null,
+                Map.of("flagged", result.flagged(), "warned", result.warned()));
+        return result;
+    }
+
+    /** Flags newly inactive accounts and warns flagged ones; used by the daily job and by {@link #scanNow(Long)}. */
     @Transactional
     public CleanupScanResponse scan() {
         List<Map<String, Object>> candidates = jdbc.sql(CANDIDATES)

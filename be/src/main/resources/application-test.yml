@@ -8,6 +8,8 @@ eduscrib:
   admin:
     email: admin@test.local
     initial-password: Admin@12345
+    # 2FA is mandatory for the admin only in prod; tests opt in with @TestPropertySource
+    require-two-factor: false
   dev-data:
     enabled: false
   storage:

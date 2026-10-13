@@ -290,6 +290,13 @@ export const useMatchAttempt = () =>
   useTeacherMutation(({ id, studentId }) => send('post', `/test-attempts/${id}/match`, { studentId }), ALL)
 export const useExportTestToGradebook = (testId) =>
   useTeacherMutation((body) => send('post', `/tests/${testId}/export-to-gradebook`, body), ALL)
+export const useTestGradebookExports = (testId) =>
+  useQuery({
+    queryKey: ['teacher', 'test-gradebook-exports', testId],
+    queryFn: () => get(`/tests/${testId}/gradebook-exports`),
+    enabled: !!testId,
+  })
+export const useAutoMatchAttempts = (testId) => useTeacherMutation(() => send('post', `/tests/${testId}/attempts/auto-match`), ALL)
 
 // ----- reports (Module R + monthly reports) -----
 export const useReportGuide = () => useQuery({ queryKey: ['teacher', 'report-guide'], queryFn: () => get('/report-templates/guide') })

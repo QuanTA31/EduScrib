@@ -217,14 +217,20 @@ public class EnrollmentTuitionService {
 
     // ----- discounts (giảm) -----
 
-    /** Adds a discount (percent ≤ 100 or fixed VND) for a date range. */
+    /**
+     * Adds a discount (percent ≤ 100, fixed VND or free sessions) for a date range; free sessions only on per-session
+     * classes (400 otherwise); 404 for another teacher's enrollment.
+     */
     @Transactional
     public DiscountResponse addDiscount(Long teacherId, Long enrollmentId, DiscountRequest request) {
-        access.requireEnrollment(teacherId, enrollmentId);
+        ClassEnrollment enrollment = access.requireEnrollment(teacherId, enrollmentId);
         if (request.discountType() == EnrollmentDiscount.Type.PERCENTAGE && request.discountValue() > 100) {
             throw ApiException.badRequest("Phần trăm giảm tối đa 100%");
         }
         requireValidRange(request.validFrom(), request.validUntil());
+        if (request.discountType() == EnrollmentDiscount.Type.FREE_SESSIONS) {
+            termsService.requireFreeSessionsAllowed(enrollment.getClassId(), request.validFrom());
+        }
         EnrollmentDiscount discount = new EnrollmentDiscount();
         discount.setTeacherId(teacherId);
         discount.setEnrollmentId(enrollmentId);

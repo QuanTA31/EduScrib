@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
-import { api } from '../../lib/api.js'
+import { api, refreshSession } from '../../lib/api.js'
 import { useAuthStore } from '../../stores/authStore.js'
 
 const startSession = (data) => {
@@ -34,10 +34,8 @@ export function useLogout() {
 export function useChangePassword() {
   return useMutation({
     mutationFn: (body) => api.post('/auth/change-password', body),
-    onSuccess: async () => {
-      const { data } = await api.get('/auth/me')
-      useAuthStore.getState().setUser(data)
-    },
+    // A fresh session drops the "must change password" claim; a failed refresh must not turn the change into an error
+    onSuccess: () => refreshSession().catch(() => {}),
   })
 }
 
@@ -92,8 +90,11 @@ function useRefreshMe() {
   }
 }
 export function useEnableTwoFactor() {
-  const refreshMe = useRefreshMe()
-  return useMutation({ mutationFn: (code) => api.post('/auth/2fa/enable', { code }).then((r) => r.data), onSuccess: refreshMe })
+  // A fresh session drops the "2FA setup required" claim; swallow refresh errors so the one-time recovery codes still show
+  return useMutation({
+    mutationFn: (code) => api.post('/auth/2fa/enable', { code }).then((r) => r.data),
+    onSuccess: () => refreshSession().catch(() => {}),
+  })
 }
 export function useDisableTwoFactor() {
   const refreshMe = useRefreshMe()

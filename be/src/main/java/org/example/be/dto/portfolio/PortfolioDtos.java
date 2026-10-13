@@ -38,8 +38,8 @@ public final class PortfolioDtos {
     public record LeadRequest(
             @NotBlank(message = "Vui lòng nhập họ tên") @Size(max = 150) String contactName,
             @Size(max = 150) String studentName,
-            @Pattern(regexp = "^$|^[0-9+ ]{8,20}$", message = "Số điện thoại không hợp lệ") String phoneNumber,
-            @Email(message = "Email không hợp lệ") String email,
+            @Pattern(regexp = "^$|^[0-9+ .()\\-]{8,25}$", message = "Số điện thoại không hợp lệ") String phoneNumber,
+            @Email(message = "Email không hợp lệ") @Size(max = 255) String email,
             @Size(max = 2000) String message,
             Long classId) {
     }

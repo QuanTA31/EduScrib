@@ -7,7 +7,10 @@ import org.example.be.dto.assessment.AssessmentDtos.AttemptSummaryResponse;
 import org.example.be.dto.assessment.AssessmentDtos.ChoiceStat;
 import org.example.be.dto.assessment.AssessmentDtos.CreateShareLinkRequest;
 import org.example.be.dto.assessment.AssessmentDtos.CreatedShareLinkResponse;
+import org.example.be.dto.assessment.AssessmentDtos.AutoMatchResponse;
 import org.example.be.dto.assessment.AssessmentDtos.ExportToGradebookRequest;
+import org.example.be.dto.assessment.AssessmentDtos.ExportedTestRef;
+import org.example.be.dto.assessment.AssessmentDtos.GradebookExportResponse;
 import org.example.be.dto.assessment.AssessmentDtos.ExportToGradebookResponse;
 import org.example.be.dto.assessment.AssessmentDtos.QuestionResponse;
 import org.example.be.dto.assessment.AssessmentDtos.QuestionStat;
@@ -117,6 +120,7 @@ public class TestService {
     private final PasswordEncoder passwordEncoder;
     private final EduscribProperties properties;
     private final JdbcClient jdbc;
+    private final AttemptAutoMatcher attemptAutoMatcher;
 
     // ----- tests -----
 
@@ -389,8 +393,9 @@ public class TestService {
 
     /**
      * Re-grades every submitted answer to a bank question after its answer key was corrected, in all of the teacher's
-     * tests, and re-totals the affected attempts. Scores already copied to the gradebook are not changed (the teacher
-     * exports again).
+     * tests, and re-totals the affected attempts. Scores already copied to the gradebook are not changed; the tests
+     * with changed attempts that sit in a gradebook column are returned as {@code exportedTests} so the teacher can
+     * export again.
      */
     @Transactional
     public RegradeResponse regradeQuestion(Long teacherId, Long questionId) {
@@ -399,7 +404,7 @@ public class TestService {
                 .filter(tq -> testRepository.findByIdAndTeacherIdAndDeletedAtIsNull(tq.getTestId(), teacherId).isPresent())
                 .collect(Collectors.toMap(TestQuestion::getId, Function.identity()));
         if (testQuestions.isEmpty()) {
-            return new RegradeResponse(0, 0, 0);
+            return new RegradeResponse(0, 0, 0, List.of());
         }
         List<QuestionChoice> choices = mapper.choices(List.of(questionId)).getOrDefault(questionId, List.of());
         Map<Long, TestAttempt> attempts = new HashMap<>();
@@ -430,8 +435,14 @@ public class TestService {
         }
         auditLogService.record(teacherId, teacherId, "QUESTION_REGRADED", "questions", questionId, null,
                 Map.of("attempts", graded, "changed", changed.size()));
+        List<Long> affectedTestIds = attempts.values().stream().filter(a -> changed.contains(a.getId()))
+                .map(TestAttempt::getTestId).distinct().toList();
+        Set<Long> exportedIds = affectedTestIds.isEmpty() ? Set.of() : gradeItemRepository.findExportedTestIds(affectedTestIds);
+        List<ExportedTestRef> exportedTests = testRepository.findAllById(affectedTestIds).stream()
+                .filter(t -> exportedIds.contains(t.getId()))
+                .map(t -> new ExportedTestRef(t.getId(), t.getTestTitle())).toList();
         return new RegradeResponse(graded, changed.size(),
-                (int) testQuestions.values().stream().map(TestQuestion::getTestId).distinct().count());
+                (int) testQuestions.values().stream().map(TestQuestion::getTestId).distinct().count(), exportedTests);
     }
 
     /** The single selected choice of an answer, or null when blank. */
@@ -455,8 +466,10 @@ public class TestService {
     }
 
     /**
-     * Creates a grade column in a component of the test's class with each student's best graded attempt on the
-     * 10-point scale. Attempts not linked to an enrolled student are skipped.
+     * Writes each student's best graded attempt on the 10-point scale into a grade column of a component of an
+     * assigned class. A class keeps one column per test: when the test was already exported the column is updated
+     * (409 if it sits in a different component); otherwise a column is created or the single empty one is filled.
+     * Attempts not linked to an enrolled student are skipped.
      */
     @Transactional
     public ExportToGradebookResponse exportToGradebook(Long teacherId, Long testId, ExportToGradebookRequest request) {
@@ -490,18 +503,34 @@ public class TestService {
         String name = blankToNull(request.itemName()) != null ? request.itemName().trim() : test.getTestTitle();
         name = name.length() > 100 ? name.substring(0, 100) : name;
         LocalDate assessedOn = request.assessedOn() != null ? request.assessedOn() : LocalDate.now(properties.zoneId());
-        // A new component starts with one empty column: fill that one instead of adding a second.
-        List<GradeItem> existing = gradeItemRepository.findByComponentIdAndDeletedAtIsNull(component.getId());
+        // One column per (class, test): a column already holding this test is updated in place (newest one if old data has duplicates).
+        List<GradeItem> exported = gradeItemRepository.findExported(component.getClassId(), testId);
         GradeItem target;
-        if (existing.size() == 1 && gradeItemScoreRepository.findByGradeItemIdIn(List.of(existing.getFirst().getId())).isEmpty()) {
-            target = existing.getFirst();
-            target.setItemName(name);
-            target.setAssessedOn(assessedOn);
+        boolean updatedExisting = !exported.isEmpty();
+        if (updatedExisting) {
+            target = exported.getFirst();
+            if (!target.getComponentId().equals(component.getId())) {
+                String otherComponent = componentRepository.findById(target.getComponentId()).map(GradeComponent::getComponentName)
+                        .orElse("");
+                throw ApiException.conflict("Bài này đã được chuyển vào cột '" + target.getItemName() + "' của đầu điểm '"
+                        + otherComponent + "'. Chọn đầu điểm đó để cập nhật, hoặc xoá cột cũ trong bảng điểm trước.");
+            }
+            if (blankToNull(request.itemName()) != null) {
+                target.setItemName(name);
+            }
         } else {
-            ItemResponse created = gradebookService.addItem(teacherId, component.getId(), new ItemRequest(name, assessedOn));
-            target = gradeItemRepository.findById(created.id()).orElseThrow();
+            // A new component starts with one empty column: fill that one instead of adding a second.
+            List<GradeItem> existing = gradeItemRepository.findByComponentIdAndDeletedAtIsNull(component.getId());
+            if (existing.size() == 1 && gradeItemScoreRepository.findByGradeItemIdIn(List.of(existing.getFirst().getId())).isEmpty()) {
+                target = existing.getFirst();
+                target.setItemName(name);
+                target.setAssessedOn(assessedOn);
+            } else {
+                ItemResponse created = gradebookService.addItem(teacherId, component.getId(), new ItemRequest(name, assessedOn));
+                target = gradeItemRepository.findById(created.id()).orElseThrow();
+            }
+            target.setSourceTestId(testId);
         }
-        target.setSourceTestId(testId);
         gradeItemRepository.flush();
         Long itemId = target.getId();
         List<ScoreItem> scores = new ArrayList<>();
@@ -517,8 +546,60 @@ public class TestService {
             gradebookService.saveScores(teacherId, component.getClassId(), new SaveScoresRequest(scores));
         }
         auditLogService.record(teacherId, teacherId, "TEST_EXPORTED_TO_GRADEBOOK", "tests", testId, null,
-                Map.of("gradeItemId", itemId, "scores", scores.size()));
-        return new ExportToGradebookResponse(itemId, scores.size(), skipped);
+                Map.of("gradeItemId", itemId, "scores", scores.size(), "updatedExisting", updatedExisting));
+        return new ExportToGradebookResponse(itemId, scores.size(), skipped, updatedExisting);
+    }
+
+    /**
+     * Gradebook columns (one per class) currently holding this test's exported scores, with the time of the latest
+     * export taken from the audit log (null when unknown). 404 if the test belongs to another teacher.
+     */
+    @Transactional(readOnly = true)
+    public List<GradebookExportResponse> gradebookExports(Long teacherId, Long testId) {
+        requireTest(teacherId, testId);
+        return jdbc.sql("""
+                select gi.id, gi.class_id, c.class_name, gi.component_id, gc.component_name, gi.item_name,
+                       (select max(a.created_at) from administration.audit_logs a
+                        where a.entity_table = 'tests' and a.entity_id = gi.source_test_id
+                          and a.action_name = 'TEST_EXPORTED_TO_GRADEBOOK' and a.teacher_id = ?
+                          and (a.new_values ->> 'gradeItemId')::bigint = gi.id) as exported_at
+                from grading.grade_items gi
+                join grading.grade_components gc on gc.id = gi.component_id and gc.deleted_at is null
+                join classroom.classes c on c.id = gi.class_id and c.teacher_id = ?
+                where gi.source_test_id = ? and gi.deleted_at is null
+                order by c.class_name, gi.id desc
+                """)
+                .params(teacherId, teacherId, testId)
+                .query((rs, n) -> {
+                    java.sql.Timestamp at = rs.getTimestamp("exported_at");
+                    return new GradebookExportResponse(rs.getLong("class_id"), rs.getString("class_name"),
+                            rs.getLong("component_id"), rs.getString("component_name"), rs.getLong("id"),
+                            rs.getString("item_name"), at == null ? null : at.toInstant());
+                }).list();
+    }
+
+    /**
+     * Runs the name auto-match over the submitted, still unlinked anonymous attempts of a test (also re-tries attempts
+     * the teacher un-linked, since the teacher asked for it). Attempts linked by hand are never touched. 404 if the
+     * test belongs to another teacher.
+     */
+    @Transactional
+    public AutoMatchResponse autoMatchAttempts(Long teacherId, Long testId) {
+        Test test = requireTest(teacherId, testId);
+        int matched = 0;
+        int unmatched = 0;
+        for (TestAttempt attempt : attemptRepository.findByTestIdOrderByStartedAtDesc(testId)) {
+            if (attempt.getStudentId() != null || attempt.getMatchedStudentId() != null
+                    || attempt.getAttemptStatus() != TestAttempt.Status.GRADED) {
+                continue;
+            }
+            if (attemptAutoMatcher.tryMatch(test, attempt)) {
+                matched++;
+            } else {
+                unmatched++;
+            }
+        }
+        return new AutoMatchResponse(matched, unmatched);
     }
 
     /**
@@ -697,7 +778,8 @@ public class TestService {
                 names.get(a.effectiveStudentId()), a.getStudentId() == null, a.getAttemptStatus(), a.getStartedAt(),
                 a.getSubmittedAt(), a.getTotalScore(), max, GradingEngine.outOf10(a.getTotalScore(), max),
                 correct.getOrDefault(a.getId(), 0L).intValue(), questionCount,
-                a.getSubmittedAt() == null ? null : java.time.Duration.between(a.getStartedAt(), a.getSubmittedAt()).getSeconds()))
+                a.getSubmittedAt() == null ? null : java.time.Duration.between(a.getStartedAt(), a.getSubmittedAt()).getSeconds(),
+                a.getStudentId() == null && a.getMatchedStudentId() != null && a.getMatchedByUserId() == null))
                 .toList();
     }
 

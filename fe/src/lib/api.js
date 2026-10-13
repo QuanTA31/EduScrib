@@ -11,6 +11,9 @@ api.interceptors.request.use((config) => {
 
 let refreshing = null
 
+// 403 codes meaning "the session is restricted until a forced step is done" (access token claims pwd/tfa)
+const RESTRICTED_SESSION_CODES = ['PASSWORD_CHANGE_REQUIRED', 'TWO_FACTOR_SETUP_REQUIRED']
+
 // Single-flight refresh: concurrent 401s wait for the same refresh call
 export function refreshSession() {
   if (!refreshing) {
@@ -40,6 +43,11 @@ api.interceptors.response.use(
       } catch {
         useAuthStore.getState().clear()
       }
+    }
+    if (error.response?.status === 403 && RESTRICTED_SESSION_CODES.includes(error.response.data?.code) && !original?._restricted) {
+      // Reload the user from a fresh session so the route guards send them to the forced step (or lift a stale claim)
+      if (original) original._restricted = true
+      await refreshSession().catch(() => {})
     }
     return Promise.reject(error)
   },

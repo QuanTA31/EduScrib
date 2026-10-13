@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useBlocker } from 'react-router'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import {
@@ -260,7 +261,23 @@ function ComponentModal({ open, onClose, classId, component }) {
   )
 }
 
-export default function Gradebook({ classId }) {
+/** Ids of score columns where at least one student already has a score (an empty cell there means a missing score). */
+function filledColumnIds(rows) {
+  const ids = new Set()
+  rows.forEach((row) => Object.entries(row.scores).forEach(([itemId, value]) => value != null && ids.add(Number(itemId))))
+  return ids
+}
+
+/** Why a student's final score is empty: weight not 100%, or the list of components that lack scores. */
+function missingReason(book, row, weightOk) {
+  if (!weightOk) return 'Tổng trọng số chưa đủ 100%'
+  const names = book.components
+    .filter((c) => (c.sourceType === 'ATTENDANCE' ? row.componentAverages[c.id] == null : c.items.some((i) => row.scores[i.id] == null)))
+    .map((c) => c.componentName)
+  return names.length ? `Thiếu: ${names.join(', ')}` : 'Chưa đủ điểm để tính điểm tổng'
+}
+
+export default function Gradebook({ classId, onDirtyChange }) {
   const query = useGradebook(classId)
   const saveScores = useSaveScores(classId)
   const publish = usePublishComponent()
@@ -277,6 +294,31 @@ export default function Gradebook({ classId }) {
   const key = (enrollmentId, itemId) => `${enrollmentId}:${itemId}`
   const dirty = new Set([...Object.keys(draft), ...Object.keys(noteDraft)]).size
   const tableRef = useRef(null)
+
+  // Report unsaved scores to the page (tab switches) and clear on unmount
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(0), [onDirtyChange])
+
+  // Warn before closing / reloading the browser tab while scores are unsaved
+  useEffect(() => {
+    if (!dirty) return undefined
+    const handler = (e) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [dirty])
+
+  // Warn before in-app navigation (sidebar, links, back button) while scores are unsaved
+  const blocker = useBlocker(dirty > 0)
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    if (window.confirm(`Còn ${dirty} điểm chưa lưu. Rời khỏi bảng điểm?`)) blocker.proceed()
+    else blocker.reset()
+  }, [blocker, dirty])
 
   /** Focuses the score input at row r / column c of the grid (no-op outside the grid). */
   const focusCell = (r, c) => {
@@ -354,13 +396,31 @@ export default function Gradebook({ classId }) {
         const weightOk = Number(book.totalWeightPercent) === 100
         // Every score column in display order, and the first column index of each component
         const columns = book.components.flatMap((c) => c.items)
+        const filledColumns = filledColumnIds(book.rows)
+        const hiddenNames = book.components.filter((c) => !c.published).map((c) => c.componentName)
+        const finalBlocked = !book.finalGradePublished && hiddenNames.length > 0
+        const finalHint = `Công bố các đầu điểm trước: ${hiddenNames.join(', ')}`
+        const missingStudents = weightOk ? book.rows.filter((r) => r.finalScore == null).length : 0
+        const accountCount = book.rows.filter((r) => r.hasAccount).length
+        /** Checks unsaved scores and asks for confirmation before publishing a component or the final grade. */
+        const confirmPublish = (label) => {
+          if (dirty) {
+            toast.error('Lưu điểm trước khi công bố')
+            return false
+          }
+          return window.confirm(
+            `Công bố "${label}" cho ${book.rows.length} học viên? ${accountCount} học viên có tài khoản sẽ nhận thông báo trong app.`,
+          )
+        }
         const columnOffset = {}
         book.components.reduce((offset, c) => ((columnOffset[c.id] = offset), offset + c.items.length), 0)
         return (
           <Card>
             <CardHeader
               title="Bảng điểm"
-              subtitle={`Tổng trọng số: ${score(book.totalWeightPercent)}%${weightOk ? '' : ' — cần đủ 100% để tính điểm tổng'}`}
+              subtitle={`Tổng trọng số: ${score(book.totalWeightPercent)}%${weightOk ? '' : ' — cần đủ 100% để tính điểm tổng'}${
+                missingStudents ? ` · ${missingStudents} học viên còn thiếu điểm` : ''
+              }`}
               actions={
                 <>
                   <Button variant="secondary" size="sm" onClick={() => setModal({ type: 'component' })}>
@@ -387,11 +447,15 @@ export default function Gradebook({ classId }) {
                   <Button
                     variant={book.finalGradePublished ? 'secondary' : 'ghost'}
                     size="sm"
-                    onClick={() =>
+                    disabled={finalBlocked}
+                    title={finalBlocked ? finalHint : undefined}
+                    onClick={() => {
+                      if (!book.finalGradePublished && !confirmPublish('điểm tổng')) return
                       publishFinal.mutate(!book.finalGradePublished, {
                         onSuccess: () => toast.success(book.finalGradePublished ? 'Đã ẩn điểm tổng' : 'Đã công bố điểm tổng'),
+                        onError: (e) => toast.error(errorMessage(e)),
                       })
-                    }
+                    }}
                   >
                     {book.finalGradePublished ? (
                       <EyeOff className="size-4" strokeWidth={1.5} />
@@ -406,6 +470,7 @@ export default function Gradebook({ classId }) {
                 </>
               }
             />
+            {finalBlocked && <p className="px-4 pb-2 text-xs text-ink-muted">{finalHint}</p>}
             {book.components.length === 0 ? (
               <EmptyState
                 title="Chưa có đầu điểm"
@@ -461,15 +526,23 @@ export default function Gradebook({ classId }) {
                                 variant="ghost"
                                 size="icon"
                                 aria-label={c.published ? `Ẩn ${c.componentName}` : `Công bố ${c.componentName}`}
-                                onClick={() =>
+                                onClick={() => {
+                                  if (!c.published && !confirmPublish(c.componentName)) return
                                   publish.mutate(
                                     { id: c.id, published: !c.published },
                                     {
                                       onSuccess: () =>
-                                        toast.success(c.published ? 'Đã ẩn đầu điểm' : 'Đã công bố cho cả lớp (thông báo trong app)'),
+                                        toast.success(
+                                          c.published
+                                            ? book.finalGradePublished
+                                              ? 'Đã ẩn đầu điểm — điểm tổng cũng đã được ẩn'
+                                              : 'Đã ẩn đầu điểm'
+                                            : 'Đã công bố cho cả lớp (thông báo trong app)',
+                                        ),
+                                      onError: (e) => toast.error(errorMessage(e)),
                                     },
                                   )
-                                }
+                                }}
                               >
                                 {c.published ? (
                                   <EyeOff className="size-4" strokeWidth={1.5} />
@@ -514,7 +587,7 @@ export default function Gradebook({ classId }) {
                       <th
                         rowSpan={2}
                         scope="col"
-                        className="border-l border-line px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-ink"
+                        className="sticky right-0 z-10 border-l border-line bg-paper px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-ink"
                       >
                         Điểm tổng
                       </th>
@@ -544,6 +617,7 @@ export default function Gradebook({ classId }) {
                             onKeyDown={onCellKeyDown}
                             onPaste={(e, r, col) => onCellPaste(e, r, col, book.rows, columns)}
                             noteDraft={noteDraft}
+                            filledColumns={filledColumns}
                             onEditNote={(item, note) =>
                               setModal({
                                 type: 'note',
@@ -552,8 +626,14 @@ export default function Gradebook({ classId }) {
                             }
                           />
                         ))}
-                        <td className="border-l border-line px-4 py-2 text-right text-base font-semibold text-primary">
-                          {score(row.finalScore)}
+                        <td className="sticky right-0 z-10 border-l border-line bg-paper px-4 py-2 text-right text-base font-semibold text-primary">
+                          {row.finalScore == null ? (
+                            <span title={missingReason(book, row, weightOk)} aria-label={missingReason(book, row, weightOk)}>
+                              —
+                            </span>
+                          ) : (
+                            score(row.finalScore)
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -631,7 +711,7 @@ function FragmentHeader({ component, onDeleteItem }) {
   )
 }
 
-function ScoreCells({ component, row, draft, onChange, cellKey, rowIndex, columnOffset, onKeyDown, onPaste, noteDraft, onEditNote }) {
+function ScoreCells({ component, row, draft, onChange, cellKey, rowIndex, columnOffset, onKeyDown, onPaste, noteDraft, filledColumns, onEditNote }) {
   return (
     <>
       {component.items.map((item, index) => {
@@ -639,6 +719,8 @@ function ScoreCells({ component, row, draft, onChange, cellKey, rowIndex, column
         // Saved scores shown with a decimal comma (vi-VN); save() accepts both "," and "."
         const value = k in draft ? draft[k] : row.scores[item.id] == null ? '' : String(row.scores[item.id]).replace('.', ',')
         const note = k in noteDraft ? noteDraft[k] : (row.notes?.[item.id] ?? '')
+        // Empty cell in a column where classmates already have scores = missing score
+        const missing = value === '' && component.sourceType !== 'ATTENDANCE' && filledColumns.has(item.id) && !(k in draft)
         return (
           <td key={item.id} className={`px-1.5 py-1.5 ${index === 0 ? 'border-l border-line' : ''}`}>
             <span className="inline-flex items-center gap-0.5">
@@ -649,9 +731,9 @@ function ScoreCells({ component, row, draft, onChange, cellKey, rowIndex, column
                 onKeyDown={(e) => onKeyDown(e, rowIndex, columnOffset + index)}
                 onPaste={(e) => onPaste(e, rowIndex, columnOffset + index)}
                 inputMode="decimal"
-                aria-label={`${row.displayName} – ${item.itemName}`}
+                aria-label={`${row.displayName} – ${item.itemName}${missing ? ' (thiếu điểm)' : ''}`}
                 className={`h-10 w-16 rounded-md border text-center text-base md:h-8 md:text-sm ${
-                  k in draft ? 'border-primary bg-primary-soft' : 'border-transparent bg-app/60'
+                  k in draft ? 'border-primary bg-primary-soft' : missing ? 'border-transparent bg-warning/10' : 'border-transparent bg-app/60'
                 } focus:border-primary focus:outline-none`}
               />
               <button

@@ -57,7 +57,7 @@ export default function ModuleGrid() {
             icon={ClipboardCheck}
             className="md:col-span-3"
             title="Bài kiểm tra & ngân hàng đề"
-            text="Câu hỏi gắn môn, chủ đề, độ khó; tạo đề thủ công hoặc ngẫu nhiên theo ma trận. Làm bài có hẹn giờ, chấm tự động, tự luận chấm theo rubric."
+            text="Câu hỏi trắc nghiệm 1 đáp án, xếp theo phân vùng kiến thức và độ khó; tạo đề chọn tay hoặc bốc ngẫu nhiên theo phân vùng × độ khó. Làm bài có hẹn giờ, tự lưu, chấm tự động khi nộp."
           >
             <div className="flex items-center gap-3 rounded-2xl bg-[#f1f5f9] p-4">
               <RefreshCw className="size-6 shrink-0 text-primary" strokeWidth={1.75} />
@@ -92,7 +92,7 @@ export default function ModuleGrid() {
             title="Bảng điểm & báo cáo"
             text="Đầu điểm, trọng số tuỳ biến, công bố từng đầu điểm; báo cáo tháng và xuất Excel theo mẫu của chính bạn."
           >
-            <Footnote>Bản đồ năng lực theo chủ đề</Footnote>
+            <Footnote>Mức nắm vững theo từng phân vùng kiến thức</Footnote>
           </ModuleCard>
         </RevealGroup>
       </Container>

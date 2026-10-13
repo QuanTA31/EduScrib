@@ -197,6 +197,10 @@ export const SCORE_POLICY = {
   HIGHEST: 'Lượt cao nhất',
   LATEST: 'Lượt làm gần nhất',
 }
+export const SCORE_POLICY_HINT = {
+  HIGHEST: 'Lấy điểm lượt cao nhất',
+  LATEST: 'Lấy điểm lượt làm gần nhất — lượt mới sẽ thay điểm cũ',
+}
 
 export const MASTERY_TONE = { Yếu: 'danger', 'Trung bình': 'warning', Tốt: 'success' }
 

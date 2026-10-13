@@ -1,6 +1,6 @@
 // Labels for administration.audit_logs actions and their stored old/new values
-import { ATTENDANCE, INVOICE_STATUS } from './labels.js'
-import { money } from './format.js'
+import { ATTENDANCE, INVOICE_STATUS, PLAN_FEATURES } from './labels.js'
+import { fileSize, money } from './format.js'
 
 export const AUDIT_ACTION = {
   ATTENDANCE_UPDATED: 'Sửa điểm danh',
@@ -36,6 +36,20 @@ export const AUDIT_ACTION = {
   PAYOS_PAYMENT_RECORDED: 'Tự ghi nhận thanh toán PayOS',
   PAYOS_PAYMENT_NEEDS_REVIEW: 'Thanh toán PayOS cần kiểm tra',
   PAYOS_WEBHOOK_CONFIRMED: 'Xác minh webhook PayOS',
+  PLAN_PRICE_SCHEDULED: 'Đặt giá gói mới',
+  PLAN_LIMITS_CHANGED: 'Đổi giới hạn gói',
+  PLAN_FEATURES_CHANGED: 'Đổi tính năng gói',
+  USERS_EXPORTED: 'Xuất danh sách người dùng',
+  CLEANUP_SCAN_RUN: 'Quét tài khoản không hoạt động',
+  FEEDBACK_UPDATED: 'Cập nhật góp ý',
+  FEEDBACK_REPLIED: 'Trả lời góp ý',
+  FEEDBACK_MERGED: 'Gộp góp ý trùng',
+  PASSWORD_CHANGED: 'Đổi mật khẩu quản trị',
+  PASSWORD_RESET: 'Đặt lại mật khẩu quản trị qua email',
+  PASSWORD_RESET_BY_SERVER: 'Đặt lại mật khẩu quản trị trên máy chủ',
+  DELETION_REQUEST_STARTED: 'Bắt đầu xử lý yêu cầu xoá dữ liệu',
+  DELETION_REQUEST_REJECTED: 'Từ chối yêu cầu xoá dữ liệu',
+  DELETION_REQUEST_COMPLETED: 'Hoàn tất yêu cầu xoá dữ liệu',
 }
 
 export const AUDIT_CATEGORY = {
@@ -64,12 +78,37 @@ const FIELD = {
   sourceName: 'Hồ sơ gộp',
   feeAmount: 'Học phí',
   feeModel: 'Cách tính',
+  billingCycle: 'Chu kỳ',
+  priceAmount: 'Giá',
+  effectiveFrom: 'Áp dụng từ',
+  features: 'Tính năng',
+  rowCount: 'Số dòng',
+  role: 'Vai trò',
+  keyword: 'Từ khoá',
+  flagged: 'Đánh dấu mới',
+  warned: 'Đã gửi cảnh báo',
+  duplicateOf: 'Gộp vào góp ý #',
+  noteChanged: 'Đổi ghi chú',
+  MAX_ACTIVE_STUDENTS: 'Học viên tối đa',
+  MAX_OPEN_CLASSES: 'Lớp mở tối đa',
+  MAX_STORAGE_BYTES: 'Dung lượng',
+  MAX_RECEIPTS_PER_MONTH: 'Phiếu thu/tháng',
+  MAX_REPORT_TEMPLATES: 'Mẫu báo cáo tối đa',
+  MAX_REPORT_TEMPLATE_BYTES: 'Dung lượng mẫu báo cáo',
 }
 const HIDDEN = new Set(['caseId', 'gradeItemId', 'sourceStudentId'])
 const TYPE = { PERCENTAGE: 'Theo %', FIXED_AMOUNT: 'Số tiền cố định', FREE_SESSIONS: 'Miễn phí buổi' }
+const CYCLE = { MONTHLY: 'Tháng', YEARLY: 'Năm' }
 
 /** Human-readable value of one stored field. */
 function formatValue(key, value) {
+  if (key.startsWith('MAX_')) {
+    if (value == null) return 'Không giới hạn'
+    if (typeof value === 'number' && (key === 'MAX_STORAGE_BYTES' || key === 'MAX_REPORT_TEMPLATE_BYTES')) return fileSize(value)
+  }
+  if (Array.isArray(value)) return value.length ? value.map((x) => PLAN_FEATURES[x] ?? x).join(', ') : '—'
+  if (key === 'billingCycle' && CYCLE[value]) return CYCLE[value]
+  if (key === 'effectiveFrom' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split('-').reverse().join('/')
   if (value == null || value === '') return '—'
   if (typeof value === 'boolean') return value ? 'Có' : 'Không'
   if (key === 'status') return ATTENDANCE[value]?.label ?? INVOICE_STATUS[value]?.label ?? value

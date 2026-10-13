@@ -4,12 +4,12 @@ import Eyebrow from '../../../components/ui/Eyebrow.jsx'
 import { Reveal, RevealGroup, RevealItem } from '../../../components/ui/Reveal.jsx'
 
 const SUBJECTS = [
-  { name: 'Toán học', text: 'Đề theo chủ đề & độ khó, bảng điểm tuỳ biến', icon: Sigma, tile: 'bg-primary-soft text-primary' },
+  { name: 'Toán học', text: 'Đề theo phân vùng & độ khó, bảng điểm theo trọng số', icon: Sigma, tile: 'bg-primary-soft text-primary' },
   { name: 'Ngoại ngữ', text: 'IELTS, giao tiếp — lớp nhóm & 1 kèm 1', icon: Languages, tile: 'bg-[#f3e8ff] text-[#7c3aed]' },
   { name: 'KHTN', text: 'Lý – Hoá – Sinh, tài liệu quét từ sách giấy', icon: FlaskConical, tile: 'bg-accent-soft text-accent-strong' },
-  { name: 'Khoa học xã hội', text: 'Văn, Sử, Địa với câu tự luận chấm rubric', icon: Landmark, tile: 'bg-[#f1f5f9] text-ink' },
+  { name: 'Khoa học xã hội', text: 'Văn, Sử, Địa — câu trắc nghiệm, tài liệu quét & báo cáo tháng', icon: Landmark, tile: 'bg-[#f1f5f9] text-ink' },
   { name: 'Lập trình & STEM', text: 'Lớp online kèm link phòng học từng buổi', icon: Braces, tile: 'bg-[#e0f2fe] text-info' },
-  { name: 'Luyện thi', text: 'Vào 10, THPT — đề ma trận, báo cáo tháng', icon: GraduationCap, tile: 'bg-[#ffe4e6] text-[#e11d48]' },
+  { name: 'Luyện thi', text: 'Vào 10, THPT — đề ngẫu nhiên theo độ khó, báo cáo tháng', icon: GraduationCap, tile: 'bg-[#ffe4e6] text-[#e11d48]' },
 ]
 
 export default function SubjectStrip() {

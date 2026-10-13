@@ -1,22 +1,34 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { X } from 'lucide-react'
 
 const WIDTHS = { sm: 'md:max-w-md', md: 'md:max-w-xl', lg: 'md:max-w-3xl', xl: 'md:max-w-5xl' }
 
+// Open modals, innermost last: Escape only closes the topmost one (e.g. a ConfirmDialog over a detail modal)
+const openStack = []
+
 // Centered dialog on desktop, full-width bottom sheet on mobile
 export default function Modal({ open, onClose, title, subtitle, size = 'md', footer, children }) {
+  // Latest onClose in a ref so the effect below runs only on open/close and keeps the stack order stable
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
+
   useEffect(() => {
     if (!open) return undefined
-    const onKey = (event) => event.key === 'Escape' && onClose?.()
+    const token = {}
+    openStack.push(token)
+    const onKey = (event) => event.key === 'Escape' && openStack[openStack.length - 1] === token && closeRef.current?.()
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
     return () => {
       document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = ''
+      openStack.splice(openStack.indexOf(token), 1)
+      if (openStack.length === 0) document.body.style.overflow = ''
     }
-  }, [open, onClose])
+  }, [open])
 
   return createPortal(
     <AnimatePresence>

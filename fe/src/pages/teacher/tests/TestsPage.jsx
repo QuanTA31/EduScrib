@@ -85,6 +85,21 @@ function TestStats({ list }) {
   )
 }
 
+/** Badges of the classes a test is given to, or "Link tự do" when it has none. */
+function classBadges(t) {
+  const names = t.classNames?.length ? t.classNames : t.className ? [t.className] : []
+  return (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {names.map((name) => (
+        <Badge key={name} tone="primary">
+          {name}
+        </Badge>
+      ))}
+      {!names.length && <Badge>Link tự do</Badge>}
+    </span>
+  )
+}
+
 function TestList() {
   const tests = useTests()
   const navigate = useNavigate()
@@ -123,7 +138,12 @@ function TestList() {
               <DataTable
                 rows={rows}
                 onRowClick={(t) => navigate(`/app/tests/${t.id}`)}
-                mobileTitle={(t) => t.title}
+                mobileTitle={(t) => (
+                  <span className="block min-w-0">
+                    <span className="block font-bold text-ink">{t.title}</span>
+                    {classBadges(t)}
+                  </span>
+                )}
                 empty={
                   <EmptyState
                     icon={ClipboardCheck}
@@ -154,14 +174,7 @@ function TestList() {
                         </span>
                         <span className="min-w-0">
                           <span className="block font-bold text-ink">{t.title}</span>
-                          <span className="mt-1 flex flex-wrap gap-1">
-                            {(t.classNames?.length ? t.classNames : t.className ? [t.className] : []).map((name) => (
-                              <Badge key={name} tone="primary">
-                                {name}
-                              </Badge>
-                            ))}
-                            {!t.classNames?.length && !t.className && <Badge>Link tự do</Badge>}
-                          </span>
+                          {classBadges(t)}
                         </span>
                       </div>
                     ),

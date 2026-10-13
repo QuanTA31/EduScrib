@@ -132,7 +132,7 @@ export default function InvoicePaymentPage() {
             </div>
             <Facts invoice={invoice.data} />
             <PayBlock token={token} invoice={invoice.data} />
-            <InvoiceDocument invoice={invoice.data} />
+            <InvoiceDocument invoice={invoice.data} payable />
           </Reveal>
         )}
       </main>

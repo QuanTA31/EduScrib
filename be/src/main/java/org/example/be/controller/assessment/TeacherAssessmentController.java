@@ -10,7 +10,9 @@ import org.example.be.dto.assessment.AssessmentDtos.CreateShareLinkRequest;
 import org.example.be.dto.assessment.AssessmentDtos.CreatedShareLinkResponse;
 import org.example.be.dto.assessment.AssessmentDtos.ExportToGradebookRequest;
 import org.example.be.dto.assessment.AssessmentDtos.ExtractedTextResponse;
+import org.example.be.dto.assessment.AssessmentDtos.AutoMatchResponse;
 import org.example.be.dto.assessment.AssessmentDtos.ExportToGradebookResponse;
+import org.example.be.dto.assessment.AssessmentDtos.GradebookExportResponse;
 import org.example.be.dto.assessment.AssessmentDtos.MatchAttemptRequest;
 import org.example.be.dto.assessment.AssessmentDtos.ParseTextRequest;
 import org.example.be.dto.assessment.AssessmentDtos.ParsedQuestion;
@@ -313,6 +315,21 @@ public class TeacherAssessmentController {
     public ExportToGradebookResponse exportToGradebook(@PathVariable Long testId,
                                                        @Valid @RequestBody ExportToGradebookRequest request) {
         return testService.exportToGradebook(teacherId(), testId, request);
+    }
+
+    /** GET /api/v1/teacher/tests/{testId}/gradebook-exports — teacher only; columns holding this test's scores; 404 if not owned. */
+    @GetMapping("/tests/{testId}/gradebook-exports")
+    public List<GradebookExportResponse> gradebookExports(@PathVariable Long testId) {
+        return testService.gradebookExports(teacherId(), testId);
+    }
+
+    /**
+     * POST /api/v1/teacher/tests/{testId}/attempts/auto-match — teacher only; links unlinked anonymous attempts by
+     * name; 404 if the test belongs to another teacher.
+     */
+    @PostMapping("/tests/{testId}/attempts/auto-match")
+    public AutoMatchResponse autoMatch(@PathVariable Long testId) {
+        return testService.autoMatchAttempts(teacherId(), testId);
     }
 
     /** GET /api/v1/teacher/test-attempts/{attemptId} — teacher only; answers of one attempt for review. */

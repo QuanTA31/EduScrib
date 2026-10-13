@@ -32,7 +32,7 @@ function Wizard({ initialQuestions }) {
   const [rules, setRules] = useState(() => ruleRows())
   const shares = distribute(initialQuestions.length)
   const paper = useTestPaper(initialQuestions.map((question, i) => ({ question, points: shares[i] })))
-  const { register, handleSubmit, formState, getValues } = useForm({ defaultValues: testDefaults() })
+  const { register, handleSubmit, formState, getValues, watch } = useForm({ defaultValues: testDefaults() })
   const toggleClass = (id) => setClassIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
 
   const submit = (publish) =>
@@ -70,7 +70,7 @@ function Wizard({ initialQuestions }) {
             <CardHeader title="Thông tin bài thi" icon={Settings2} subtitle="Có thể sửa lại sau trong Cài đặt bài thi" />
             <CardBody>
               <form noValidate onSubmit={(e) => (e.preventDefault(), next())}>
-                <TestSettingsFields register={register} errors={formState.errors} classIds={classIds} onToggleClass={toggleClass} />
+                <TestSettingsFields register={register} watch={watch} errors={formState.errors} classIds={classIds} onToggleClass={toggleClass} />
               </form>
             </CardBody>
           </Card>

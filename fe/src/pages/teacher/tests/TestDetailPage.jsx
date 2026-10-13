@@ -20,6 +20,7 @@ import {
   Settings2,
   Timer,
   Trash2,
+  UserCheck,
   Users,
 } from 'lucide-react'
 import Tabs from '../../../components/ui/Tabs.jsx'
@@ -43,11 +44,13 @@ import {
   useDeleteTest,
   useDuplicateTest,
   useExportTestToGradebook,
+  useAutoMatchAttempts,
   useGradebook,
   useRevokeShareLink,
   useSaveTestQuestions,
   useTest,
   useTestAttempts,
+  useTestGradebookExports,
   useTestStats,
   useTestStatus,
 } from '../../../features/teacher/api.js'
@@ -257,8 +260,15 @@ function ExportModal({ test, open, onClose }) {
   const [classId, setClassId] = useState(classIds[0])
   const gradebook = useGradebook(classId)
   const exportScores = useExportTestToGradebook(test.summary.id)
-  const [componentId, setComponentId] = useState('')
-  const [itemName, setItemName] = useState(test.summary.title)
+  const exports = useTestGradebookExports(test.summary.id)
+  const attempts = useTestAttempts(test.summary.id)
+  // Column already holding this test in the chosen class: exporting again updates it
+  const current = exports.data?.find((e) => e.classId === classId)
+  const autoMatchedCount = attempts.data?.filter((a) => a.autoMatched).length ?? 0
+  const [pickedComponent, setComponentId] = useState('')
+  const [pickedName, setItemName] = useState(null)
+  const componentId = pickedComponent || (current ? String(current.componentId) : '')
+  const itemName = pickedName ?? current?.itemName ?? test.summary.title
   return (
     <Modal
       open={open}
@@ -279,8 +289,11 @@ function ExportModal({ test, open, onClose }) {
                 { componentId: Number(componentId), itemName, assessedOn: isoDate(new Date()) },
                 {
                   onSuccess: (r) => {
+                    const skipped = r.skippedTakers ? `, bỏ qua ${r.skippedTakers} bài chưa ghép học viên` : ''
                     toast.success(
-                      `Đã chuyển ${r.exportedScores} điểm${r.skippedTakers ? `, bỏ qua ${r.skippedTakers} bài chưa ghép học viên` : ''}`,
+                      r.updatedExisting
+                        ? `Đã cập nhật ${r.exportedScores} điểm trong cột "${itemName}"${skipped}`
+                        : `Đã chuyển ${r.exportedScores} điểm${skipped}`,
                     )
                     onClose()
                   },
@@ -298,7 +311,11 @@ function ExportModal({ test, open, onClose }) {
         {classIds.length > 1 && (
           <Field label="Lớp">
             {(id) => (
-              <Select id={id} value={classId} onChange={(e) => (setClassId(Number(e.target.value)), setComponentId(''))}>
+              <Select
+                id={id}
+                value={classId}
+                onChange={(e) => (setClassId(Number(e.target.value)), setComponentId(''), setItemName(null))}
+              >
                 {classIds.map((cid, i) => (
                   <option key={cid} value={cid}>
                     {test.summary.classNames?.[i] ?? `Lớp ${cid}`}
@@ -323,6 +340,18 @@ function ExportModal({ test, open, onClose }) {
         <Field label="Tên cột điểm">
           {(id) => <Input id={id} value={itemName} maxLength={100} onChange={(e) => setItemName(e.target.value)} />}
         </Field>
+        {current && (
+          <p className="rounded-2xl bg-[#f1f5f9] p-3 text-sm text-ink-muted">
+            Đã chuyển vào cột "{current.itemName}" (đầu điểm {current.componentName})
+            {current.exportedAt ? ` lúc ${dateTime(current.exportedAt)}` : ''}. Chuyển lại sẽ cập nhật cột này — điểm học viên có bài làm
+            sẽ được ghi đè.
+          </p>
+        )}
+        {autoMatchedCount > 0 && (
+          <p className="rounded-2xl bg-[#f1f5f9] p-3 text-sm text-ink-muted">
+            Có {autoMatchedCount} bài làm được tự ghép theo tên — kiểm tra ở tab Bài làm trước khi chuyển.
+          </p>
+        )}
       </div>
     </Modal>
   )
@@ -334,22 +363,50 @@ const duration = (seconds) => {
   return m ? `${m} phút ${seconds % 60 ? `${seconds % 60} giây` : ''}`.trim() : `${seconds} giây`
 }
 
+/** Taker name with the matched student (or "not matched yet") underneath, for link attempts. */
+const takerCell = (a) => (
+  <span className="flex flex-col">
+    <span className="font-medium">{a.takerName}</span>
+    {a.anonymous && (
+      <span className="text-xs text-ink-muted">
+        {a.studentName ? `→ ${a.studentName}${a.autoMatched ? ' (tự ghép)' : ''}` : 'Làm qua link, chưa ghép học viên'}
+      </span>
+    )}
+  </span>
+)
+
 function AttemptsTab({ test }) {
   const attempts = useTestAttempts(test.summary.id)
   const [selected, setSelected] = useState(null)
   const [exporting, setExporting] = useState(false)
+  const autoMatch = useAutoMatchAttempts(test.summary.id)
   const exportExcel = () =>
     downloadFile(`/teacher/tests/${test.summary.id}/attempts/export`, { fallbackName: 'ket-qua.xlsx' }).catch((e) => toast.error(e.message))
+  const hasClass = !!test.summary.classId || test.summary.classIds?.length > 0
+  const canAutoMatch = hasClass && attempts.data?.some((a) => a.anonymous && !a.studentName && a.status === 'GRADED')
+  const runAutoMatch = () =>
+    autoMatch.mutate(undefined, {
+      onSuccess: (r) =>
+        toast.success(
+          `Đã ghép ${r.matched} bài làm${r.unmatched ? ` · ${r.unmatched} bài chưa khớp tên, ghép tay trong từng bài` : ''}`,
+        ),
+      onError: fail,
+    })
   return (
     <Card>
       <CardHeader
         title="Bài làm"
         actions={
           <>
+            {canAutoMatch && (
+              <Button variant="secondary" size="sm" onClick={runAutoMatch} disabled={autoMatch.isPending}>
+                <UserCheck className="size-4" strokeWidth={1.5} /> Ghép tự động
+              </Button>
+            )}
             <Button variant="secondary" size="sm" onClick={exportExcel} disabled={!test.summary.attemptCount}>
               <FileSpreadsheet className="size-4" strokeWidth={1.5} /> Xuất Excel
             </Button>
-            {(test.summary.classId || test.summary.classIds?.length > 0) && (
+            {hasClass && (
               <Button variant="secondary" size="sm" onClick={() => setExporting(true)}>
                 <ListChecks className="size-4" strokeWidth={1.5} /> Chuyển điểm vào bảng điểm
               </Button>
@@ -364,24 +421,10 @@ function AttemptsTab({ test }) {
               <DataTable
                 rows={list}
                 onRowClick={(a) => setSelected(a.id)}
-                mobileTitle={(a) => a.takerName}
+                mobileTitle={takerCell}
                 empty={<EmptyState icon={Users} title="Chưa có ai làm bài" />}
                 columns={[
-                  {
-                    key: 'taker',
-                    header: 'Người làm',
-                    hideOnMobile: true,
-                    render: (a) => (
-                      <span className="flex flex-col">
-                        <span className="font-medium">{a.takerName}</span>
-                        {a.anonymous && (
-                          <span className="text-xs text-ink-muted">
-                            {a.studentName ? `→ ${a.studentName}` : 'Làm qua link, chưa ghép học viên'}
-                          </span>
-                        )}
-                      </span>
-                    ),
-                  },
+                  { key: 'taker', header: 'Người làm', hideOnMobile: true, render: takerCell },
                   { key: 'submitted', header: 'Nộp lúc', render: (a) => (a.submittedAt ? dateTime(a.submittedAt) : '—') },
                   { key: 'duration', header: 'Thời gian làm', render: (a) => duration(a.durationSeconds) },
                   { key: 'correct', header: 'Số câu đúng', render: (a) => (a.submittedAt ? `${a.correctCount}/${a.questionCount}` : '—') },
@@ -540,6 +583,47 @@ function StatsTab({ test }) {
   )
 }
 
+/** Confirms deleting a test and spells out what happens to its attempts and links; offers closing instead. */
+function DeleteTestModal({ test, open, deleting, onClose, onDelete, onCloseTest }) {
+  const count = test.summary.attemptCount
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title={`Xoá bài "${test.summary.title}"?`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Huỷ
+          </Button>
+          <Button variant="danger" disabled={deleting} onClick={onDelete}>
+            Xoá bài
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm text-ink-muted">
+        {count > 0 ? (
+          <p>
+            {count} bài làm sẽ không còn hiện với học viên và link làm bài bị thu hồi. Cột điểm đã chuyển vào bảng điểm vẫn giữ nguyên.
+          </p>
+        ) : (
+          <p>Bài chưa có bài làm nào. Link làm bài (nếu có) sẽ bị thu hồi.</p>
+        )}
+        {count > 0 && test.summary.status === 'PUBLISHED' && (
+          <div className="flex flex-col items-start gap-2 rounded-2xl bg-[#f1f5f9] p-3">
+            <p>Chỉ muốn dừng nhận bài? Đóng bài thay vì xoá.</p>
+            <Button variant="soft" size="sm" onClick={onCloseTest}>
+              Đóng bài thay vì xoá
+            </Button>
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
 export default function TestDetailPage() {
   const { testId } = useParams()
   const test = useTest(testId)
@@ -549,6 +633,7 @@ export default function TestDetailPage() {
   const navigate = useNavigate()
   const [tab, setTab] = useState('paper')
   const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const changeStatus = (status, message) => setStatus.mutate(status, { onSuccess: () => toast.success(message), onError: fail })
 
@@ -631,9 +716,7 @@ export default function TestDetailPage() {
                   variant="danger-ghost"
                   size="icon"
                   aria-label="Xoá bài"
-                  onClick={() =>
-                    window.confirm('Xoá bài kiểm tra?') && remove.mutate(t.summary.id, { onSuccess: () => navigate('/app/tests') })
-                  }
+                  onClick={() => setDeleting(true)}
                 >
                   <Trash2 className="size-4" strokeWidth={2} />
                 </Button>
@@ -653,6 +736,14 @@ export default function TestDetailPage() {
             {tab === 'stats' && <StatsTab test={t} />}
           </Reveal>
           <TestFormModal open={editing} test={t} onClose={() => setEditing(false)} />
+          <DeleteTestModal
+            test={t}
+            open={deleting}
+            deleting={remove.isPending}
+            onClose={() => setDeleting(false)}
+            onDelete={() => remove.mutate(t.summary.id, { onSuccess: () => navigate('/app/tests'), onError: fail })}
+            onCloseTest={() => (changeStatus('CLOSED', 'Đã đóng bài'), setDeleting(false))}
+          />
         </>
       )}
     </QueryState>

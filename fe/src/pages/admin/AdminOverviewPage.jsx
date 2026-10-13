@@ -1,5 +1,18 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Banknote, ClipboardList, LayoutDashboard, PieChart, School, TrendingUp, UserRound, Users } from 'lucide-react'
+import {
+  Banknote,
+  CircleCheck,
+  ClipboardList,
+  LayoutDashboard,
+  ListChecks,
+  MessageSquare,
+  PieChart,
+  School,
+  ShieldAlert,
+  TrendingUp,
+  UserRound,
+  Users,
+} from 'lucide-react'
 import RadialProgress from '../../components/ui/RadialProgress.jsx'
 import PageHeader from '../../components/ui/PageHeader.jsx'
 import StatCard from '../../components/ui/StatCard.jsx'
@@ -7,9 +20,10 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card.jsx'
 import { QueryState, Skeleton } from '../../components/ui/Feedback.jsx'
 import { Reveal, RevealGroup, RevealItem } from '../../components/ui/Reveal.jsx'
 import Button from '../../components/ui/Button.jsx'
+import Badge from '../../components/ui/Badge.jsx'
 import { useAdminOverview, useAdminPlans } from '../../features/admin/api.js'
 import SystemUsageCards from '../../features/admin/components/SystemUsageCards.jsx'
-import { compactMoney, money } from '../../lib/format.js'
+import { compactMoney, date, money } from '../../lib/format.js'
 
 /** Confirmed plan revenue per month (one series, indigo); confirmed payments and new teachers show in the tooltip. */
 function RevenueCard({ o }) {
@@ -90,6 +104,64 @@ function RevenueCard({ o }) {
   )
 }
 
+/** One row of the work queue: icon, label, count + detail on the left, a "Xem" link on the right. */
+function QueueRow({ icon: Icon, label, count, detail, badge, to }) {
+  return (
+    <li className="flex items-center justify-between gap-3 py-3.5">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+          <Icon className="size-4" strokeWidth={1.75} />
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-ink">
+            {label} <span className="tabular-nums">· {count}</span>
+          </p>
+          {detail && <p className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">{detail}{badge}</p>}
+        </div>
+      </div>
+      <Button variant="ghost" size="sm" to={to} className="shrink-0">
+        Xem
+      </Button>
+    </li>
+  )
+}
+
+/** Admin work queue: pending plan payments, open deletion requests and new feedback, each linking to its screen. */
+function WorkQueueCard({ o }) {
+  const empty = o.pendingPaymentCount + o.openDeletionRequestCount + o.newFeedbackCount === 0
+  return (
+    <Card>
+      <CardHeader icon={ListChecks} title="Việc cần xử lý" subtitle="Các hàng đợi đang chờ quản trị viên" />
+      <CardBody>
+        {empty ? (
+          <p className="flex items-center gap-2 text-sm text-success">
+            <CircleCheck className="size-5" strokeWidth={1.75} /> Không có việc tồn đọng
+          </p>
+        ) : (
+          <ul className="divide-y divide-line">
+            <QueueRow
+              icon={Banknote}
+              label="Thanh toán gói chờ xác nhận"
+              count={o.pendingPaymentCount}
+              detail={o.pendingPaymentCount > 0 ? money(o.pendingPaymentAmount) : null}
+              to="/admin/payments"
+            />
+            <QueueRow
+              icon={ShieldAlert}
+              label="Yêu cầu xoá dữ liệu"
+              count={o.openDeletionRequestCount}
+              detail={o.openDeletionRequestCount > 0 ? `Hạn gần nhất ${date(o.nextDeletionDueAt)}` : null}
+              badge={o.urgentDeletionRequestCount > 0 && <Badge tone="danger">Sắp/quá hạn</Badge>}
+              to="/admin/cleanup?tab=requests"
+            />
+            <QueueRow icon={MessageSquare} label="Góp ý mới" count={o.newFeedbackCount} to="/admin/feedback" />
+          </ul>
+        )}
+      </CardBody>
+    </Card>
+  )
+}
+
 export default function AdminOverviewPage() {
   const overview = useAdminOverview()
   // Plan display names are configured by the admin in /admin/plans; fall back to the code while loading
@@ -104,6 +176,7 @@ export default function AdminOverviewPage() {
       />
       <QueryState query={overview} skeleton={<Skeleton className="h-96" />}>
         {(o) => {
+          const queueTotal = o.pendingPaymentCount + o.openDeletionRequestCount + o.newFeedbackCount
           const totalSubscribers = Object.values(o.subscribersByPlan).reduce((a, b) => a + b, 0) || 1
           const paid = Object.entries(o.subscribersByPlan)
             .filter(([plan]) => plan !== 'FREE')
@@ -130,14 +203,17 @@ export default function AdminOverviewPage() {
                 <RevealItem variant="app">
                   <StatCard
                     edge
-                    label="Góp ý cần xử lý"
-                    value={o.newFeedbackCount}
-                    hint="Góp ý & báo lỗi chưa đọc"
+                    label="Việc cần xử lý"
+                    value={queueTotal}
+                    hint="Thanh toán · yêu cầu xoá · góp ý"
                     icon={ClipboardList}
-                    tone={o.newFeedbackCount ? 'danger' : 'success'}
+                    tone={o.urgentDeletionRequestCount > 0 ? 'danger' : queueTotal > 0 ? 'warning' : 'success'}
                   />
                 </RevealItem>
               </RevealGroup>
+              <Reveal variant="app">
+                <WorkQueueCard o={o} />
+              </Reveal>
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
                 <Reveal variant="app" className="flex flex-col gap-5 xl:col-span-2">
                   <RevenueCard o={o} />

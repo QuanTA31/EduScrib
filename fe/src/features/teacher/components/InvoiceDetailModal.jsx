@@ -26,7 +26,9 @@ const pdf = (url) => downloadFile(url, { open: true }).catch((e) => toast.error(
 
 function DraftEditor({ invoice, onDone }) {
   const [lines, setLines] = useState(
-    invoice.lines.map(({ lineType, description, quantity, unitAmount }) => ({
+    // Keep each line's id so the server keeps its links (session adjustment, discounts) when the draft is saved
+    invoice.lines.map(({ id, lineType, description, quantity, unitAmount }) => ({
+      id,
       lineType,
       description,
       quantity,
@@ -77,7 +79,9 @@ function DraftEditor({ invoice, onDone }) {
         variant="secondary"
         size="sm"
         className="self-start"
-        onClick={() => setLines((prev) => [...prev, { lineType: 'OTHER', description: 'Khoản khác', quantity: 1, unitAmount: 0 }])}
+        onClick={() =>
+          setLines((prev) => [...prev, { id: null, lineType: 'OTHER', description: 'Khoản khác', quantity: 1, unitAmount: 0 }])
+        }
       >
         <Plus className="size-4" strokeWidth={1.5} /> Thêm dòng
       </Button>
@@ -120,14 +124,22 @@ function PaymentForm({ invoice }) {
   const [amount, setAmount] = useState(invoice.earlyPayableAmount ?? invoice.remainingAmount)
   const [method, setMethod] = useState('BANK_TRANSFER')
   const [reference, setReference] = useState('')
+  // "Today" in Vietnam time, matching the +07:00 offset sent to the server
+  const [today] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date()))
+  const [paidOn, setPaidOn] = useState(today)
   const record = useRecordPayment()
+  // Today = let the server stamp the current time; an earlier day = start of that day in Vietnam time
+  const paidAt = !paidOn || paidOn === today ? null : `${paidOn}T00:00:00+07:00`
   return (
-    <div className="grid grid-cols-1 gap-3 rounded-md border border-line p-3 md:grid-cols-[1fr_1fr_1.2fr_auto] md:items-end">
+    <div className="grid grid-cols-1 gap-3 rounded-md border border-line p-3 sm:grid-cols-2 sm:items-start">
       <Field
         label="Số tiền thu"
         hint={invoice.earlyPayableAmount != null ? `Giá ưu đãi đóng sớm đến ${date(invoice.earlyDiscountUntil)}` : undefined}
       >
         {(id) => <Input id={id} type="number" step="1000" value={amount} onChange={(e) => setAmount(e.target.value)} />}
+      </Field>
+      <Field label="Ngày thu" hint="Ngày nhận tiền thực tế">
+        {(id) => <Input id={id} type="date" max={today} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />}
       </Field>
       <Field label="Hình thức">
         {(id) => (
@@ -145,10 +157,11 @@ function PaymentForm({ invoice }) {
       </Field>
       <Button
         variant="solid"
-        disabled={record.isPending || !Number(amount)}
+        className="sm:col-span-2 sm:justify-self-end"
+        disabled={record.isPending || !Number(amount) || paidOn > today}
         onClick={() =>
           record.mutate(
-            { id: invoice.id, amount: Number(amount), paymentMethod: method, transactionReference: reference || null },
+            { id: invoice.id, amount: Number(amount), paidAt, paymentMethod: method, transactionReference: reference || null },
             { onSuccess: () => toast.success('Đã ghi nhận thanh toán và tạo phiếu thu'), onError: (e) => toast.error(errorMessage(e)) },
           )
         }

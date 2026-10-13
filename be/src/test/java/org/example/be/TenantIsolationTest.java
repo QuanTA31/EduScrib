@@ -83,6 +83,14 @@ class TenantIsolationTest extends IntegrationTest {
         mockMvc.perform(get("/api/v1/teacher/sessions/{id}/attendance", session.id()).header("Authorization", tokenB))
                 .andExpect(status().isNotFound());
 
+        // a per-session class bills only attended sessions: mark one past session PRESENT before generating
+        Long enrollmentId = teacherStudentService.roster(teacherA, classOfA.id()).getFirst().enrollmentId();
+        SessionResponse past = sessionService.classSessions(teacherA, classOfA.id()).stream()
+                .filter(s -> s.endsAt().isBefore(java.time.Instant.now())).findFirst().orElseThrow();
+        sessionService.markAttendance(teacherA, past.id(), new org.example.be.dto.classroom.ClassroomDtos.MarkAttendanceRequest(
+                java.util.List.of(new org.example.be.dto.classroom.ClassroomDtos.AttendanceItem(enrollmentId,
+                        org.example.be.entity.classroom.SessionAttendance.Status.PRESENT, null))));
+
         LocalDate from = LocalDate.now().minusMonths(1);
         Long invoiceId = invoiceService.generate(teacherA, new GenerateInvoicesRequest(classOfA.id(), from, LocalDate.now()))
                 .invoices().getFirst().id();

@@ -159,7 +159,7 @@ export default function LoginPage() {
         {isStudent && (
           <p className="flex gap-2 rounded-xl bg-primary-soft/60 px-4 py-3 text-xs leading-relaxed text-ink-muted">
             <Info className="mt-px size-4 shrink-0 text-primary" strokeWidth={2} />
-            Không có email? Hãy nhờ thầy cô đặt lại mật khẩu tạm cho bạn trong mục Học viên.
+            Không có email? Hãy nhờ thầy cô cấp mật khẩu tạm cho bạn.
           </p>
         )}
       </form>

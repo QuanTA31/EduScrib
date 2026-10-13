@@ -5,7 +5,7 @@ import Logo from '../../components/ui/Logo.jsx'
 
 const FEATURES = [
   { icon: CalendarCheck, title: 'Lịch học & điểm danh', text: 'Lịch tuần, cảnh báo trùng giờ, điểm danh từng buổi và feed lịch cho Google Calendar.' },
-  { icon: ListChecks, title: 'Bài kiểm tra chấm tự động', text: 'Ngân hàng câu hỏi, đề theo ma trận, làm bài bằng link + mã, chấm tự luận theo rubric.' },
+  { icon: ListChecks, title: 'Bài kiểm tra chấm tự động', text: 'Ngân hàng câu hỏi trắc nghiệm theo phân vùng và độ khó, bốc đề ngẫu nhiên, làm bài bằng link + mã, chấm tự động khi nộp.' },
   { icon: Banknote, title: 'Học phí & VietQR', text: 'Phiếu học phí theo tháng / buổi / gói, mã VietQR để chuyển khoản, nhắc nợ qua email.' },
 ]
 

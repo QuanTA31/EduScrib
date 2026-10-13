@@ -98,7 +98,11 @@ function AttemptDialog({ attemptId, onClose }) {
           {a.summary.anonymous && (
             <Field
               label="Người làm là học viên nào?"
-              hint="Ghép bài làm bằng link với học viên để chuyển điểm vào bảng điểm và báo cáo tháng."
+              hint={
+                a.summary.autoMatched
+                  ? 'Hệ thống tự ghép vì tên trùng khớp học viên trong lớp — đổi nếu chưa đúng.'
+                  : 'Ghép bài làm bằng link với học viên để chuyển điểm vào bảng điểm và báo cáo tháng.'
+              }
             >
               {(id) => (
                 <Select

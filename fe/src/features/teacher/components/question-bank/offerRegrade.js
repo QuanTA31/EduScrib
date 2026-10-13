@@ -16,9 +16,12 @@ export function offerRegrade(question, regrade) {
       onClick: () =>
         regrade.mutate(question.id, {
           onSuccess: (r) =>
-            toast.success(
-              `Đã chấm lại ${r.attempts} bài làm${r.changedAttempts ? `, ${r.changedAttempts} bài đổi điểm` : ''}. Điểm đã chuyển vào bảng điểm cần chuyển lại.`,
-            ),
+            toast.success(`Đã chấm lại ${r.attempts} bài làm${r.changedAttempts ? `, ${r.changedAttempts} bài đổi điểm` : ''}.`, {
+              description: r.exportedTests?.length
+                ? `Điểm của ${r.exportedTests.map((t) => t.title).join(', ')} đã nằm trong bảng điểm — mở bài → Bài làm → "Chuyển điểm vào bảng điểm" để cập nhật.`
+                : undefined,
+              duration: r.exportedTests?.length ? 12000 : undefined,
+            }),
           onError: (e) => toast.error(errorMessage(e)),
         }),
     },

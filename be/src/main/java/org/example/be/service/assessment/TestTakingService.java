@@ -42,13 +42,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +69,8 @@ public class TestTakingService {
     /** Saves and submits are accepted this long after the deadline (network delays). */
     private static final long GRACE_SECONDS = 30;
     private static final int MAX_PASSCODE_FAILURES = 10;
+    /** A test without any time limit can be resumed by link only this long after the attempt started. */
+    private static final Duration RESUME_WINDOW_UNTIMED = Duration.ofHours(3);
 
     private final TestRepository testRepository;
     private final TestQuestionRepository testQuestionRepository;
@@ -82,6 +84,7 @@ public class TestTakingService {
     private final ClassEnrollmentRepository enrollmentRepository;
     private final ClassroomRepository classroomRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AttemptAutoMatcher attemptAutoMatcher;
     private final Map<Long, Deque<Instant>> passcodeFailures = new ConcurrentHashMap<>();
 
     // ----- entry -----
@@ -95,12 +98,15 @@ public class TestTakingService {
         String teacherName = teacherProfileRepository.findById(test.getTeacherId()).map(TeacherProfile::getFullName).orElse(null);
         long questionCount = testQuestionRepository.findByTestIdOrderByDisplayOrderAscIdAsc(test.getId()).size();
         return new TestEntryResponse(test.getTestTitle(), test.getTestDescription(), teacherName, test.getDurationMinutes(),
-                test.getOpensAt(), test.getClosesAt(), questionCount, test.isOpenAt(Instant.now()), test.isRequiresLogin());
+                test.getOpensAt(), test.getClosesAt(), questionCount, test.isOpenAt(Instant.now()), test.isRequiresLogin(),
+                Instant.now());
     }
 
     /**
-     * Starts a link attempt: the test must be open and not login-only, the passcode must match and the name must have
-     * attempts left.
+     * Starts a link attempt: the test must be open and not login-only, the passcode must match. An unfinished anonymous
+     * attempt of the same test under the same name (case-insensitive) that is still within its time is resumed with a
+     * rotated token (the old browser loses it) and does not use another attempt; overdue ones are submitted
+     * automatically and count as used. Otherwise the name must have attempts left and a new attempt starts.
      */
     @Transactional(noRollbackFor = ApiException.class)
     public AttemptSessionResponse startByLink(String rawLinkToken, StartByLinkRequest request) {
@@ -111,6 +117,21 @@ public class TestTakingService {
         }
         checkPasscode(link, request.passcode());
         String name = request.takerName().trim().replaceAll("\\s+", " ");
+        Instant now = Instant.now();
+        TestAttempt resumable = null;
+        for (TestAttempt unfinished : attemptRepository.findInProgressByTestAndName(test.getId(), name)) {
+            if (resumable == null && isResumableByLink(test, unfinished, now)) {
+                resumable = unfinished;
+            } else if (!isResumableByLink(test, unfinished, now)) {
+                finalizeAttempt(unfinished, test);
+            }
+        }
+        if (resumable != null) {
+            String raw = SecureTokens.randomUrlToken(); // the previous browser loses its session: rotate
+            resumable.setAttemptTokenHash(SecureTokens.sha256Hex(raw));
+            log.info("Link attempt {} resumed", resumable.getId());
+            return session(test, resumable, raw, true);
+        }
         if (attemptRepository.countByTestAndName(test.getId(), name) >= test.getMaxAttemptsPerTaker()) {
             throw ApiException.badRequest("Tên này đã dùng hết " + test.getMaxAttemptsPerTaker() + " lượt làm bài");
         }
@@ -131,7 +152,7 @@ public class TestTakingService {
         if (unfinished != null && !isPastDeadline(unfinished, Instant.now())) {
             String raw = SecureTokens.randomUrlToken(); // the old token lives only in the other browser: rotate
             unfinished.setAttemptTokenHash(SecureTokens.sha256Hex(raw));
-            return session(test, unfinished, raw);
+            return session(test, unfinished, raw, true);
         }
         if (unfinished != null) {
             finalizeAttempt(unfinished, test);
@@ -159,22 +180,25 @@ public class TestTakingService {
         List<Test> tests = testRepository.findAssignedToClasses(classes.keySet(), List.of(Test.Status.PUBLISHED, Test.Status.CLOSED));
         Map<Long, List<TestAttempt>> attempts = attemptRepository.findForStudent(student.getId()).stream()
                 .collect(Collectors.groupingBy(TestAttempt::getTestId));
-        Map<Long, BigDecimal> maxScores = maxScores(tests.stream().map(Test::getId).toList());
+        Map<Long, List<TestQuestion>> questionsByTest = questionsByTest(tests.stream().map(Test::getId).toList());
         Instant now = Instant.now();
         return tests.stream().map(t -> {
             List<TestAttempt> mine = attempts.getOrDefault(t.getId(), List.of()).stream()
                     .sorted(Comparator.comparing(TestAttempt::getStartedAt).reversed()).toList();
             TestAttempt last = mine.isEmpty() ? null : mine.getFirst();
-            boolean unfinished = last != null && last.getAttemptStatus() == TestAttempt.Status.IN_PROGRESS;
-            boolean canStart = t.isOpenAt(now) && (unfinished || mine.size() < t.getMaxAttemptsPerTaker());
+            List<TestQuestion> questions = questionsByTest.getOrDefault(t.getId(), List.of());
+            BigDecimal maxScore = questions.stream().map(TestQuestion::getPoints).reduce(BigDecimal.ZERO, BigDecimal::add);
+            boolean resumable = last != null && last.getAttemptStatus() == TestAttempt.Status.IN_PROGRESS && !isPastDeadline(last, now);
+            boolean canStart = t.isOpenAt(now) && (resumable || mine.size() < t.getMaxAttemptsPerTaker());
             BigDecimal score = last != null && last.getAttemptStatus() != TestAttempt.Status.IN_PROGRESS
                     && t.getResultVisibility() != Test.ResultVisibility.HIDDEN
-                    ? GradingEngine.outOf10(last.getTotalScore(), maxScores.get(t.getId())) : null;
+                    ? GradingEngine.outOf10(last.getTotalScore(), maxScore) : null;
             Classroom c = assignedClasses(t).stream().map(classes::get).filter(java.util.Objects::nonNull).findFirst().orElseThrow();
             String teacherName = teacherProfileRepository.findById(t.getTeacherId()).map(TeacherProfile::getFullName).orElse(null);
             return new StudentTestResponse(t.getId(), t.getTestTitle(), c.getClassName(), teacherName, t.getDurationMinutes(),
                     t.getOpensAt(), t.getClosesAt(), t.isOpenAt(now), mine.size(), t.getMaxAttemptsPerTaker(),
-                    last != null ? last.getId() : null, last != null ? last.getAttemptStatus() : null, score, canStart);
+                    last != null ? last.getId() : null, last != null ? last.getAttemptStatus() : null, score, canStart,
+                    t.getScorePolicy(), questions.size(), resumable);
         }).toList();
     }
 
@@ -188,7 +212,7 @@ public class TestTakingService {
         if (attempt.getAttemptStatus() == TestAttempt.Status.IN_PROGRESS && isPastDeadline(attempt, Instant.now())) {
             finalizeAttempt(attempt, test);
         }
-        return session(test, attempt, null);
+        return session(test, attempt, null, false);
     }
 
     /** Autosaves the chosen option of one question while the attempt is in progress (null clears the answer). */
@@ -262,7 +286,10 @@ public class TestTakingService {
 
     // ----- grading -----
 
-    /** Grades every question automatically (blank = 0) and marks the attempt GRADED. */
+    /**
+     * Grades every question automatically (blank = 0), marks the attempt GRADED and auto-matches an anonymous link
+     * attempt to the one same-named student of the assigned classes, if any.
+     */
     public void finalizeAttempt(TestAttempt attempt, Test test) {
         List<TestQuestion> testQuestions = testQuestionRepository.findByTestIdOrderByDisplayOrderAscIdAsc(test.getId());
         Map<Long, List<QuestionChoice>> choices = mapper.choices(testQuestions.stream().map(TestQuestion::getQuestionId).toList());
@@ -284,6 +311,7 @@ public class TestTakingService {
         attempt.setAutomaticScore(total);
         attempt.setTotalScore(total);
         attempt.setAttemptStatus(TestAttempt.Status.GRADED);
+        attemptAutoMatcher.tryMatch(test, attempt);
     }
 
     // ----- helpers -----
@@ -311,14 +339,26 @@ public class TestTakingService {
         }
         attempt.setDeadlineAt(deadline);
         attemptRepository.save(attempt);
-        return session(test, attempt, raw);
+        return session(test, attempt, raw, false);
+    }
+
+    /**
+     * Whether an unfinished anonymous attempt may be resumed by link: not past its deadline and, for tests without any
+     * time limit (no duration, no close time), started within the last {@link #RESUME_WINDOW_UNTIMED}.
+     */
+    private static boolean isResumableByLink(Test test, TestAttempt attempt, Instant now) {
+        if (attempt.getDeadlineAt() != null) {
+            return !attempt.getDeadlineAt().isBefore(now);
+        }
+        return test.getDurationMinutes() != null || test.getClosesAt() != null
+                || attempt.getStartedAt().plus(RESUME_WINDOW_UNTIMED).isAfter(now);
     }
 
     /**
      * Attempt session with questions in order and saved answers; correct answers are never included and questions are
-     * hidden once submitted.
+     * hidden once submitted. {@code resumed} tells the client an unfinished attempt was continued.
      */
-    private AttemptSessionResponse session(Test test, TestAttempt attempt, String rawToken) {
+    private AttemptSessionResponse session(Test test, TestAttempt attempt, String rawToken, boolean resumed) {
         List<TestQuestion> testQuestions = testQuestionRepository.findByTestIdOrderByDisplayOrderAscIdAsc(test.getId());
         Map<Long, Question> questions = questionRepository.findByIdIn(testQuestions.stream().map(TestQuestion::getQuestionId).toList())
                 .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
@@ -337,7 +377,7 @@ public class TestTakingService {
                     a == null ? null : selected(a)));
         }
         return new AttemptSessionResponse(rawToken, test.getTestTitle(), attempt.getTakerName(), attempt.getAttemptStatus(),
-                attempt.getDeadlineAt(), Instant.now(), inProgress ? take : List.of());
+                attempt.getDeadlineAt(), Instant.now(), inProgress ? take : List.of(), resumed);
     }
 
     /**
@@ -383,13 +423,12 @@ public class TestTakingService {
         return answer.getChoiceIds().isEmpty() ? null : answer.getChoiceIds().iterator().next();
     }
 
-    /** Maximum score per test (sum of question points). */
-    private Map<Long, BigDecimal> maxScores(List<Long> testIds) {
-        Map<Long, BigDecimal> result = new HashMap<>();
-        if (!testIds.isEmpty()) {
-            testQuestionRepository.findByTestIdIn(testIds).forEach(tq -> result.merge(tq.getTestId(), tq.getPoints(), BigDecimal::add));
+    /** Questions of the given tests in one query, grouped by test id (for max score and question count). */
+    private Map<Long, List<TestQuestion>> questionsByTest(List<Long> testIds) {
+        if (testIds.isEmpty()) {
+            return Map.of();
         }
-        return result;
+        return testQuestionRepository.findByTestIdIn(testIds).stream().collect(Collectors.groupingBy(TestQuestion::getTestId));
     }
 
     /** Active share link for the raw URL token; 404 otherwise. */

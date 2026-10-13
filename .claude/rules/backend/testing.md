@@ -16,9 +16,12 @@ paths:
 | `TenantIsolationTest` | GV B không đọc/sửa dữ liệu GV A: lớp, roster, buổi, bảng điểm, học viên, điểm danh, phiếu, học phí riêng… |
 | `ScreenFeaturesIsolationTest` | cô lập tenant cho endpoint V5 + JSON kiểu FE cũ (thiếu field mới) vẫn chạy |
 | `BusinessRulesTest` | quy tắc lớp/lịch/học phí nền |
+| `GradebookPublicationTest` | điểm tổng chỉ công bố khi mọi đầu điểm công bố, tự ẩn khi ẩn/thêm đầu điểm, view `student_visible_grades_view` + báo cáo tháng không lộ điểm tổng, cô lập tenant |
 | `PerStudentTuitionTest` | học phí riêng, tăng/giảm, thêm/bớt buổi theo mô hình, gói trả trước |
-| `AssessmentTest` | phân vùng, đáp án, phát hành, chấm lại; dán nhanh + bốc ngẫu nhiên; làm bài bằng link → tự chấm → chuyển điểm; bài chỉ cho học viên của lớp; không lộ đáp án; cô lập tenant |
-| `AccountFeaturesTest` | quên mật khẩu, Google (mock `GoogleTokenVerifier`), 2FA, iCal, gộp hồ sơ, mua gói, dọn tài khoản, góp ý không lộ ghi chú admin |
+| `InvoiceRulesTest` | ngày thu (chặn tương lai), huỷ khoản thu gỡ/áp lại ưu đãi đóng sớm, lập phiếu bỏ qua HV tạm nghỉ/0 buổi/kỳ chồng lấn (số liệu theo lý do), sửa nháp giữ liên kết điều chỉnh, chặn miễn phí buổi ở lớp tháng/gói, cô lập tenant |
+| `AssessmentTest` | phân vùng, đáp án, phát hành, chấm lại; dán nhanh + bốc ngẫu nhiên; làm bài bằng link → tự chấm → chuyển điểm (chuyển lại không tạo cột trùng, tự ghép theo tên); bài chỉ cho học viên của lớp; không lộ đáp án; cô lập tenant |
+| `AccountFeaturesTest` | quên mật khẩu, Google (mock `GoogleTokenVerifier`), 2FA, iCal, gộp hồ sơ, mua gói, dọn tài khoản, góp ý không lộ ghi chú admin, khoá tạm admin + bộ đếm mã 2FA, quên mật khẩu admin bị bỏ qua, claim `pwd`, `ADMIN_RESET_PASSWORD` |
+| `AdminSecurityTest` | admin bắt buộc 2FA (`@TestPropertySource` `eduscrib.admin.require-two-factor=true`): 403 `TWO_FACTOR_SETUP_REQUIRED`, thiết lập → vào được, không tắt được, GV/HV không bị ảnh hưởng, `bearer()` không claim |
 | `ReportsAndMaterialsTest`, `ReportPreviewTest` | mẫu Excel + xem trước (có cô lập tenant), báo cáo tháng, tài liệu + tìm kiếm |
 | `GradePeriodsTest` (unit thuần), `GradeComponentPeriodTest` | chuẩn hoá + nhãn kỳ chấm điểm; tạo/sửa đầu điểm có kỳ, giữ kỳ khi `periodType` null, sao chép/mẫu không mang kỳ, cô lập tenant |
 | `ReportGradesTest` | báo cáo nguồn GRADES: chọn đầu điểm theo thứ tự (`componentIds`), `{{component_N.period}}`, ô trống khi thiếu điểm, 400/404, cô lập tenant |

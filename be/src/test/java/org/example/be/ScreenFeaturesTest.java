@@ -88,6 +88,7 @@ import org.example.be.dto.user.StudentDtos.StudentFilter;
 import org.example.be.dto.user.StudentDtos.StudentResponse;
 import org.example.be.dto.user.StudentDtos.UpdateStudentRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.io.ByteArrayInputStream;
@@ -110,6 +111,10 @@ import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Features added for the Stitch screens (migration V5). */
 class ScreenFeaturesTest extends IntegrationTest {
@@ -575,7 +580,8 @@ class ScreenFeaturesTest extends IntegrationTest {
         assertThat(adminService.users(UserRole.TEACHER, AccountStatus.LOCKED, null, "quang lọc", 0, 20).content()).isEmpty();
         assertThat(adminService.users(UserRole.TEACHER, null, "PRO", "quang lọc", 0, 20).content()).isEmpty();
         assertThat(adminService.overview().revenueLast6Months()).hasSize(6);
-        assertThat(adminService.exportUsers(null, null, null, "quang lọc")).startsWith('P', 'K');
+        assertThat(adminService.exportUsers(jdbc.sql("select id from identity.users where role = 'ADMIN'").query(Long.class).single(),
+                null, null, null, "quang lọc")).startsWith('P', 'K');
 
         assertThat(monthlyReportJob.prepareDrafts(lastMonth)).isGreaterThanOrEqualTo(1);
         Long notices = jdbc.sql("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = 'MONTHLY_REPORTS_DRAFTED'")
@@ -602,5 +608,139 @@ class ScreenFeaturesTest extends IntegrationTest {
             Long choice = q.choices().stream().filter(c -> c.content().equals(choiceText)).findFirst().orElseThrow().id();
             takingService.saveAnswer(session.attemptToken(), new SaveAnswerRequest(q.testQuestionId(), choice));
         }
+    }
+
+    /** Builds a public lead JSON body; null values are written as JSON null. */
+    private static String leadBody(String contactName, String phone, String email, Long classId) {
+        return "{\"contactName\":\"" + contactName + "\""
+                + ",\"phoneNumber\":" + (phone == null ? "null" : "\"" + phone + "\"")
+                + ",\"email\":" + (email == null ? "null" : "\"" + email + "\"")
+                + ",\"classId\":" + (classId == null ? "null" : classId) + "}";
+    }
+
+    /** Makes the teacher's public page visible and returns its slug. */
+    private String publicSlug(Long teacher, String name) {
+        String slug = portfolioService.profile(teacher).publicSlug();
+        portfolioService.updateProfile(teacher, new TeacherProfileRequest(name, "0988123456", slug, "Luyện thi", "Giới thiệu", true));
+        entityManager.flush();
+        return slug;
+    }
+
+    /** Stored phone number of the enquiry with the given contact name. */
+    private String storedPhone(String contactName) {
+        entityManager.flush();
+        return jdbc.sql("select phone_number from portfolio.enrollment_leads where contact_name = ?")
+                .param(contactName).query(String.class).single();
+    }
+
+    /** A phone with dots and spaces is accepted and stored as plain digits. */
+    @org.junit.jupiter.api.Test
+    void leadPhoneWithDotsIsStoredDigitsOnly() throws Exception {
+        Long teacher = createTeacher("GV SĐT chấm");
+        String slug = publicSlug(teacher, "GV SĐT chấm");
+        mockMvc.perform(post("/api/v1/public/teachers/{slug}/leads", slug).contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Chấm", "0912.345.678", null, null)))
+                .andExpect(status().isOk());
+        assertThat(storedPhone("Lead Chấm")).isEqualTo("0912345678");
+    }
+
+    /** A phone with brackets, dashes and +84 keeps the leading plus and is stored normalised. */
+    @org.junit.jupiter.api.Test
+    void leadPhoneWithCountryCodeIsNormalised() throws Exception {
+        Long teacher = createTeacher("GV SĐT +84");
+        String slug = publicSlug(teacher, "GV SĐT +84");
+        mockMvc.perform(post("/api/v1/public/teachers/{slug}/leads", slug).contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Quốc Tế", "(+84) 912-345-678", null, null)))
+                .andExpect(status().isOk());
+        assertThat(storedPhone("Lead Quốc Tế")).isEqualTo("+84912345678");
+    }
+
+    /** A phone containing letters is rejected by Bean Validation with a field error. */
+    @org.junit.jupiter.api.Test
+    void leadPhoneWithLettersIsRejected() throws Exception {
+        Long teacher = createTeacher("GV SĐT chữ");
+        String slug = publicSlug(teacher, "GV SĐT chữ");
+        mockMvc.perform(post("/api/v1/public/teachers/{slug}/leads", slug).contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Chữ", "0912 abc 678", null, null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.phoneNumber").exists());
+    }
+
+    /** A phone shorter than 8 characters is rejected by Bean Validation. */
+    @org.junit.jupiter.api.Test
+    void leadPhoneTooShortIsRejected() throws Exception {
+        Long teacher = createTeacher("GV SĐT ngắn");
+        String slug = publicSlug(teacher, "GV SĐT ngắn");
+        mockMvc.perform(post("/api/v1/public/teachers/{slug}/leads", slug).contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Ngắn", "0912", null, null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.phoneNumber").exists());
+    }
+
+    /** A phone that passes the regex but has fewer than 8 digits after normalisation is rejected by the service. */
+    @org.junit.jupiter.api.Test
+    void leadPhoneWithFewDigitsAfterNormalisationIsRejected() throws Exception {
+        Long teacher = createTeacher("GV SĐT ít số");
+        String slug = publicSlug(teacher, "GV SĐT ít số");
+        mockMvc.perform(post("/api/v1/public/teachers/{slug}/leads", slug).contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Ít Số", "+84 12-34", null, null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Số điện thoại không hợp lệ"));
+    }
+
+    /** A phone made only of separators, with no email, is rejected with the phone-or-email message. */
+    @org.junit.jupiter.api.Test
+    void leadWithoutDigitsAndWithoutEmailIsRejected() throws Exception {
+        Long teacher = createTeacher("GV không liên hệ");
+        String slug = publicSlug(teacher, "GV không liên hệ");
+        mockMvc.perform(post("/api/v1/public/teachers/{slug}/leads", slug).contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Trống", "((((....))))", null, null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Vui lòng để lại số điện thoại hoặc email"));
+    }
+
+    /** A lead without a class id is stored with a null class id; the service never assigns a class itself. */
+    @org.junit.jupiter.api.Test
+    void leadWithoutClassIdStoresNullClass() throws Exception {
+        Long teacher = createTeacher("GV không lớp");
+        String slug = publicSlug(teacher, "GV không lớp");
+        mockMvc.perform(post("/api/v1/public/teachers/{slug}/leads", slug).contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Không Lớp", "0912345678", null, null)))
+                .andExpect(status().isOk());
+        entityManager.flush();
+        Long withClass = jdbc.sql("select count(*) from portfolio.enrollment_leads where contact_name = ? and class_id is not null")
+                .param("Lead Không Lớp").query(Long.class).single();
+        assertThat(withClass).isZero();
+    }
+
+    /** A lead sent to teacher A with a class listed only by teacher B is stored without that class, and B never sees it. */
+    @org.junit.jupiter.api.Test
+    void leadCannotAttachAnotherTeachersClass() throws Exception {
+        Long teacherA = createTeacher("GV A lead");
+        String slugA = publicSlug(teacherA, "GV A lead");
+        Long teacherB = createTeacher("GV B lead");
+        publicSlug(teacherB, "GV B lead");
+        ClassDetailResponse classOfB = createClass(teacherB, "Lớp công khai B", FeeModel.MONTHLY, 1_000_000, LocalDate.now());
+        jdbc.sql("update classroom.classes set is_listed_publicly = true where id = ?").param(classOfB.id()).update();
+        entityManager.flush();
+
+        mockMvc.perform(post("/api/v1/public/teachers/{slug}/leads", slugA).contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Lạc Lớp", "0912345678", null, classOfB.id())))
+                .andExpect(status().isOk());
+        entityManager.flush();
+        List<Long> withClass = jdbc.sql("select count(*) from portfolio.enrollment_leads where contact_name = ? and class_id is not null")
+                .param("Lead Lạc Lớp").query(Long.class).list();
+        assertThat(withClass).containsOnly(0L);
+        mockMvc.perform(get("/api/v1/teacher/leads").header("Authorization", bearer(teacherB, UserRole.TEACHER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    /** An unknown public slug returns 404 with a ProblemDetail. */
+    @org.junit.jupiter.api.Test
+    void leadToUnknownSlugIsNotFound() throws Exception {
+        mockMvc.perform(post("/api/v1/public/teachers/khong-ton-tai/leads").contentType(MediaType.APPLICATION_JSON)
+                        .content(leadBody("Lead Ma", "0912345678", null, null)))
+                .andExpect(status().isNotFound());
     }
 }

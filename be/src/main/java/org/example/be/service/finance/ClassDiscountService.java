@@ -28,6 +28,7 @@ public class ClassDiscountService {
     private final ClassDiscountRepository discountRepository;
     private final ClassroomAccess access;
     private final AuditLogService auditLogService;
+    private final TuitionTermsService termsService;
 
     /** Active discounts of the teacher's class, newest first; 404 for another teacher's class. */
     @Transactional(readOnly = true)
@@ -37,7 +38,10 @@ public class ClassDiscountService {
                 .map(ClassDiscountService::toResponse).toList();
     }
 
-    /** Adds a class-wide discount (percent ≤ 100, fixed VND or free sessions) for a date range; audited. */
+    /**
+     * Adds a class-wide discount (percent ≤ 100, fixed VND or free sessions) for a date range; audited. Free sessions
+     * are only allowed on per-session classes (400 otherwise).
+     */
     @Transactional
     public DiscountResponse add(Long teacherId, Long classId, DiscountRequest request) {
         access.requireClass(teacherId, classId);
@@ -46,6 +50,9 @@ public class ClassDiscountService {
         }
         if (request.validUntil() != null && request.validUntil().isBefore(request.validFrom())) {
             throw ApiException.badRequest("Ngày kết thúc phải sau ngày bắt đầu");
+        }
+        if (request.discountType() == EnrollmentDiscount.Type.FREE_SESSIONS) {
+            termsService.requireFreeSessionsAllowed(classId, request.validFrom());
         }
         ClassDiscount discount = new ClassDiscount();
         discount.setTeacherId(teacherId);

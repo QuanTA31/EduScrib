@@ -1,11 +1,14 @@
+import { TriangleAlert } from 'lucide-react'
 import Chip from '../../../../components/ui/Chip.jsx'
 import { Checkbox, Field, Input, Select, Textarea } from '../../../../components/ui/Field.jsx'
 import { useClasses } from '../../api.js'
 import { RESULT_VISIBILITY, SCORE_POLICY } from '../../../../lib/labels.js'
 
 /** Settings of a test (title, classes, timing, attempts, results, shuffling); used by the wizard and the settings modal. */
-export default function TestSettingsFields({ register, errors, classIds, onToggleClass }) {
+export default function TestSettingsFields({ register, watch, errors, classIds, onToggleClass }) {
   const classes = useClasses()
+  const noCloseTime = watch('resultVisibility') === 'AFTER_CLOSE' && !watch('closesAt')
+  const answersLeak = watch('resultVisibility') === 'SCORE_AND_ANSWERS' && Number(watch('maxAttemptsPerTaker')) > 1
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Field label="Tên bài thi" required className="sm:col-span-2" error={errors?.title && 'Nhập tên bài thi'}>
@@ -36,7 +39,22 @@ export default function TestSettingsFields({ register, errors, classIds, onToggl
       </Field>
       <Field label="Mở từ">{(id) => <Input id={id} type="datetime-local" {...register('opensAt')} />}</Field>
       <Field label="Đóng lúc">{(id) => <Input id={id} type="datetime-local" {...register('closesAt')} />}</Field>
-      <Field label="Sau khi nộp, học viên thấy">
+      <Field
+        label="Sau khi nộp, học viên thấy"
+        hint={
+          answersLeak ? (
+            <span className="flex items-start gap-1.5 rounded-xl bg-warning/10 p-2 text-ink">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={2} aria-hidden="true" />
+              Học viên xem được đáp án ngay sau lượt đầu rồi làm lại. Với bài nhiều lượt, nên chọn &quot;Hiện điểm ngay, đáp án sau khi đóng
+              đề&quot;.
+            </span>
+          ) : noCloseTime ? (
+            'Chưa đặt giờ đóng: đáp án chỉ hiện khi bạn bấm "Đóng bài".'
+          ) : (
+            'Bài kiểm tra cả lớp: nên để "đáp án sau khi đóng đề". Bài luyện tập: chọn "Hiện điểm và đáp án".'
+          )
+        }
+      >
         {(id) => (
           <Select id={id} {...register('resultVisibility')}>
             {Object.entries(RESULT_VISIBILITY).map(([value, label]) => (

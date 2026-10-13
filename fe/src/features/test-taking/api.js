@@ -36,10 +36,15 @@ export const useAttemptResult = (attemptToken, enabled) =>
   })
 
 // Logged-in students
-export const useStudentTests = () =>
-  useQuery({ queryKey: ['student', 'tests'], queryFn: () => api.get('/student/tests').then((r) => r.data) })
-export const useStartStudentTest = () =>
-  useMutation({ mutationFn: (testId) => api.post(`/student/tests/${testId}/start`).then((r) => r.data) })
+export const useStudentTests = (options = {}) =>
+  useQuery({ queryKey: ['student', 'tests'], queryFn: () => api.get('/student/tests').then((r) => r.data), ...options })
+export function useStartStudentTest() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (testId) => api.post(`/student/tests/${testId}/start`).then((r) => r.data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['student', 'tests'] }),
+  })
+}
 export const useStudentAttemptResult = (attemptId) =>
   useQuery({
     queryKey: ['student', 'attempt-result', attemptId],

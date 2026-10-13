@@ -15,12 +15,17 @@ import { useStudentAttemptResult, useStudentTests } from '../../features/test-ta
 import { ATTEMPT_STATUS } from '../../lib/labels.js'
 import { dateTime, points } from '../../lib/format.js'
 
-// "todo": can start or continue; "submitted": waiting for essay grading; "graded": has a final score
-const group = (t) => {
-  if (t.canStart || t.lastStatus === 'IN_PROGRESS') return 'todo'
-  if (t.lastStatus === 'SUBMITTED') return 'submitted'
-  return 'graded'
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// "todo": not done yet (or an attempt to resume); "done": has attempts; "missed": never done and no longer open
+const group = (t, now) => {
+  if (t.resumable) return 'todo'
+  if (t.attemptsUsed > 0) return 'done'
+  if (t.openNow || (t.opensAt && new Date(t.opensAt).getTime() > now)) return 'todo'
+  return 'missed'
 }
+
+const EDGE = { todo: 'bg-primary', done: 'bg-success', missed: 'bg-line' }
 
 function ResultModal({ attemptId, onClose }) {
   const result = useStudentAttemptResult(attemptId)
@@ -31,21 +36,30 @@ function ResultModal({ attemptId, onClose }) {
   )
 }
 
-function TestCard({ t, onStart, onResult }) {
-  const todo = group(t) === 'todo'
+/** Deadline badge: red only when less than 24 hours remain, neutral otherwise or once closed. */
+function DeadlineBadges({ t, now }) {
+  const closes = t.closesAt ? new Date(t.closesAt).getTime() : null
+  const notOpenYet = t.opensAt && new Date(t.opensAt).getTime() > now
+  return (
+    <>
+      {notOpenYet && <Badge tone="info">Mở lúc {dateTime(t.opensAt)}</Badge>}
+      {closes != null && (
+        <Badge tone={closes > now && closes - now < DAY_MS ? 'danger' : 'neutral'}>
+          <AlarmClock className="size-3.5" strokeWidth={2} /> {closes > now ? 'Hạn' : 'Đã đóng'} {dateTime(t.closesAt)}
+        </Badge>
+      )}
+    </>
+  )
+}
+
+function TestCard({ t, now, onStart, onResult }) {
+  const g = group(t, now)
   return (
     <article className="surface relative flex h-full flex-col overflow-hidden rounded-3xl p-5 pl-6 md:p-6 md:pl-7">
-      <span
-        className={`absolute inset-y-0 left-0 w-1.5 ${todo ? 'bg-primary' : t.lastStatus === 'SUBMITTED' ? 'bg-warning' : 'bg-success'}`}
-        aria-hidden="true"
-      />
+      <span className={`absolute inset-y-0 left-0 w-1.5 ${EDGE[g]}`} aria-hidden="true" />
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="primary">{t.className}</Badge>
-        {t.closesAt && (
-          <Badge tone="danger">
-            <AlarmClock className="size-3.5" strokeWidth={2} /> Hạn {dateTime(t.closesAt)}
-          </Badge>
-        )}
+        <DeadlineBadges t={t} now={now} />
         {t.lastStatus && <StatusBadge status={ATTEMPT_STATUS[t.lastStatus]} />}
       </div>
       <h2 className="mt-3 text-lg leading-snug font-extrabold tracking-tight text-ink md:text-xl">{t.title}</h2>
@@ -67,7 +81,7 @@ function TestCard({ t, onStart, onResult }) {
         {t.canStart && (
           <Button size="lg" className="flex-1" onClick={onStart}>
             <PlayCircle className="size-5" strokeWidth={2} />
-            {t.lastStatus === 'IN_PROGRESS' ? 'Làm tiếp' : t.attemptsUsed ? 'Làm lại' : 'Làm bài ngay'}
+            {t.resumable ? 'Làm tiếp' : t.attemptsUsed ? 'Làm lại' : 'Làm bài ngay'}
           </Button>
         )}
         {t.lastAttemptId && t.lastStatus !== 'IN_PROGRESS' && (
@@ -81,12 +95,15 @@ function TestCard({ t, onStart, onResult }) {
   )
 }
 
+const EMPTY_TITLE = { todo: 'Không có bài cần làm', done: 'Chưa làm bài nào', missed: 'Không có bài lỡ hạn' }
+
 export default function StudentTestsPage() {
   const tests = useStudentTests()
   const navigate = useNavigate()
   const [viewing, setViewing] = useState(null)
   const [tab, setTab] = useState('todo')
   const [filter, setFilter] = useState('')
+  const [now] = useState(() => Date.now())
   const classes = usePortalClasses()
   return (
     <>
@@ -100,25 +117,22 @@ export default function StudentTestsPage() {
       <QueryState query={tests}>
         {(all) => {
           const list = all.filter((t) => matchPortalFilter(t, filter, classes))
-          const count = (g) => list.filter((t) => group(t) === g).length
-          const rows = list.filter((t) => group(t) === tab)
+          const count = (g) => list.filter((t) => group(t, now) === g).length
+          const activeTab = tab === 'missed' && count('missed') === 0 ? 'todo' : tab
+          const rows = list.filter((t) => group(t, now) === activeTab)
+          const tabs = [
+            { value: 'todo', label: 'Cần làm', count: count('todo') },
+            { value: 'done', label: 'Đã làm', count: count('done') },
+            ...(count('missed') > 0 ? [{ value: 'missed', label: 'Lỡ hạn', count: count('missed') }] : []),
+          ]
           return (
             <>
-              <Tabs
-                className="mb-5"
-                value={tab}
-                onChange={setTab}
-                tabs={[
-                  { value: 'todo', label: 'Cần làm', count: count('todo') },
-                  { value: 'submitted', label: 'Đã nộp', count: count('submitted') },
-                  { value: 'graded', label: 'Đã chấm', count: count('graded') },
-                ]}
-              />
+              <Tabs className="mb-5" value={activeTab} onChange={setTab} tabs={tabs} />
               {rows.length === 0 ? (
                 <div className="surface rounded-3xl">
                   <EmptyState
                     icon={ClipboardCheck}
-                    title={tab === 'todo' ? 'Không có bài cần làm' : 'Chưa có bài nào'}
+                    title={EMPTY_TITLE[activeTab]}
                     description="Khi giáo viên mở bài cho lớp, bài sẽ hiện ở đây."
                   />
                 </div>
@@ -128,6 +142,7 @@ export default function StudentTestsPage() {
                     <RevealItem key={t.testId} variant="app">
                       <TestCard
                         t={t}
+                        now={now}
                         onStart={() => navigate(`/learn/tests/${t.testId}/take`)}
                         onResult={() => setViewing(t.lastAttemptId)}
                       />

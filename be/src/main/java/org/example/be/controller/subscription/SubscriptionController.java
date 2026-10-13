@@ -79,13 +79,13 @@ public class SubscriptionController {
      */
     @PutMapping("/api/v1/admin/plans/{planCode}/limits")
     public PlanResponse updateLimits(@PathVariable String planCode, @RequestBody Map<String, Long> limits) {
-        return subscriptionService.updateLimits(planCode, limits);
+        return subscriptionService.updateLimits(AuthenticatedUser.currentUserId(), planCode, limits);
     }
 
     /** PUT /api/v1/admin/plans/{planCode}/features — admin only; replaces the enabled feature codes of a plan. */
     @PutMapping("/api/v1/admin/plans/{planCode}/features")
     public PlanResponse updateFeatures(@PathVariable String planCode, @RequestBody List<String> features) {
-        return subscriptionService.updateFeatures(planCode, features);
+        return subscriptionService.updateFeatures(AuthenticatedUser.currentUserId(), planCode, features);
     }
 
     // ----- buying / renewing a plan -----

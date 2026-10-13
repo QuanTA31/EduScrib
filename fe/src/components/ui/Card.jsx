@@ -19,7 +19,7 @@ export function CardHeader({ title, subtitle, icon: Icon, actions, className = '
         )}
         <div className="min-w-0">
           <h2 className="truncate text-base font-bold text-ink md:text-lg">{title}</h2>
-          {subtitle && <p className="truncate text-xs text-ink-muted md:text-sm">{subtitle}</p>}
+          {subtitle && <p className="line-clamp-2 text-xs text-ink-muted md:line-clamp-1 md:text-sm">{subtitle}</p>}
         </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

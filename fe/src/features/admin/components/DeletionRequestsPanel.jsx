@@ -11,7 +11,9 @@ import { EmptyState, QueryState } from '../../../components/ui/Feedback.jsx'
 import { useCompleteDeletion, useDeletionRequests, useRejectDeletion, useStartDeletion } from '../api.js'
 import { errorMessage } from '../../../lib/api.js'
 import { ROLE } from '../../../lib/labels.js'
-import { dateTime } from '../../../lib/format.js'
+import { date, dateTime } from '../../../lib/format.js'
+
+const DAY_MS = 86_400_000
 
 const STATUS = {
   RECEIVED: { label: 'Mới', tone: 'warning' },
@@ -72,6 +74,7 @@ export default function DeletionRequestsPanel() {
   const requests = useDeletionRequests(includeClosed)
   const start = useStartDeletion()
   const [decision, setDecision] = useState(null)
+  const [now] = useState(() => Date.now())
   return (
     <Card>
       <CardBody className="border-b border-line py-3">
@@ -103,6 +106,22 @@ export default function DeletionRequestsPanel() {
               },
               { key: 'role', header: 'Vai trò', render: (r) => ROLE[r.role] },
               { key: 'createdAt', header: 'Gửi lúc', render: (r) => dateTime(r.createdAt) },
+              {
+                key: 'dueAt',
+                header: 'Hạn xử lý',
+                render: (r) => {
+                  if (!r.dueAt) return '—'
+                  const left = Math.ceil((new Date(r.dueAt).getTime() - now) / DAY_MS)
+                  return (
+                    <span className="flex flex-col items-start gap-0.5">
+                      <span>{date(r.dueAt)}</span>
+                      <Badge tone={left <= 3 ? 'danger' : left <= 7 ? 'warning' : 'neutral'}>
+                        {left >= 0 ? `còn ${left} ngày` : `quá ${-left} ngày`}
+                      </Badge>
+                    </span>
+                  )
+                },
+              },
               { key: 'reason', header: 'Lý do', render: (r) => <span className="text-sm">{r.reason ?? '—'}</span> },
               {
                 key: 'status',

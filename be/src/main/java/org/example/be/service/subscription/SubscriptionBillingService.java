@@ -531,16 +531,21 @@ public class SubscriptionBillingService {
 
     /**
      * Runs only the expiry step once when the application is ready, so lapsed paid plans are moved back to Free (and the
-     * teacher notified) without waiting for the 07:30 job.
+     * teacher notified) without waiting for the 07:30 job. Failures are only logged so a transient DB error never blocks
+     * startup; the daily job remains the safety net.
      */
     @EventListener(ApplicationReadyEvent.class)
     public void expireOnStartup() {
-        jobLock.runExclusively("subscription-daily", () -> {
-            Integer expired = transactions.execute(status -> expireEndedSubscriptions());
-            if (expired != null && expired > 0) {
-                log.info("Subscriptions: {} expired at startup", expired);
-            }
-        });
+        try {
+            jobLock.runExclusively("subscription-daily", () -> {
+                Integer expired = transactions.execute(status -> expireEndedSubscriptions());
+                if (expired != null && expired > 0) {
+                    log.info("Subscriptions: {} expired at startup", expired);
+                }
+            });
+        } catch (RuntimeException e) {
+            log.warn("Subscriptions: startup expiry failed, the 07:30 job will retry", e);
+        }
     }
 
     /** Notifies (in-app + email) subscriptions ending within the reminder window, once per period. */

@@ -5,6 +5,9 @@ eduscrib:
   dev-data:
     # Không bao giờ seed dữ liệu demo trên production
     enabled: false
+  admin:
+    # Bắt buộc admin bật xác thực 2 lớp trước khi vào trang quản trị — không tắt ở production
+    require-two-factor: true
 
 logging:
   level:

@@ -77,7 +77,7 @@ public class AdminController {
                                               @RequestParam(required = false) AccountStatus status,
                                               @RequestParam(required = false) String plan,
                                               @RequestParam(required = false) String keyword) {
-        return Downloads.attachment(adminService.exportUsers(role, status, plan, keyword), Downloads.XLSX, "nguoi-dung.xlsx");
+        return Downloads.attachment(adminService.exportUsers(AuthenticatedUser.currentUserId(), role, status, plan, keyword), Downloads.XLSX, "nguoi-dung.xlsx");
     }
 
     /** POST /api/v1/admin/users/{userId}/lock — admin only; locks or unlocks an account (never the admin). */
@@ -147,7 +147,7 @@ public class AdminController {
      */
     @PostMapping("/feedback/{feedbackId}/duplicate-of")
     public FeedbackResponse markDuplicate(@PathVariable Long feedbackId, @RequestParam(required = false) Long originalId) {
-        return feedbackService.markDuplicate(feedbackId, originalId);
+        return feedbackService.markDuplicate(AuthenticatedUser.currentUserId(), feedbackId, originalId);
     }
 
     /** GET /api/v1/admin/feedback/{feedbackId}/screenshots/{fileId} — admin only; a screenshot attached by the submitter. */
@@ -160,7 +160,7 @@ public class AdminController {
     /** PUT /api/v1/admin/feedback/{feedbackId} — admin only; changes status and internal note. */
     @PutMapping("/feedback/{feedbackId}")
     public FeedbackResponse updateFeedback(@PathVariable Long feedbackId, @Valid @RequestBody UpdateFeedbackRequest request) {
-        return feedbackService.update(feedbackId, request);
+        return feedbackService.update(AuthenticatedUser.currentUserId(), feedbackId, request);
     }
 
     /** POST /api/v1/admin/feedback/{feedbackId}/replies — admin only; replies to the submitter. */
@@ -211,7 +211,7 @@ public class AdminController {
     /** POST /api/v1/admin/cleanup-cases/scan — admin only; flags inactive accounts and sends due warnings now. */
     @PostMapping("/cleanup-cases/scan")
     public CleanupScanResponse scanInactiveAccounts() {
-        return cleanupService.scan();
+        return cleanupService.scanNow(AuthenticatedUser.currentUserId());
     }
 
     /**

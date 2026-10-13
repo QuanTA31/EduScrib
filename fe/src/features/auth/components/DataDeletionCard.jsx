@@ -9,7 +9,7 @@ import { Field, Textarea } from '../../../components/ui/Field.jsx'
 import { QueryState } from '../../../components/ui/Feedback.jsx'
 import { useCancelDeletion, useMyDeletionRequests, useRequestDeletion } from '../deletionApi.js'
 import { errorMessage } from '../../../lib/api.js'
-import { dateTime } from '../../../lib/format.js'
+import { date, dateTime } from '../../../lib/format.js'
 
 const STATUS = {
   RECEIVED: { label: 'Đã gửi, chờ xử lý', tone: 'warning' },
@@ -45,6 +45,7 @@ export default function DataDeletionCard({ consequence }) {
                     <Badge tone={STATUS[last.status].tone}>{STATUS[last.status].label}</Badge>
                     <span className="text-xs text-ink-muted">Gửi lúc {dateTime(last.createdAt)}</span>
                   </div>
+                  {last.dueAt && <p className="mt-1.5 text-xs text-ink-muted">Hạn phản hồi: {date(last.dueAt)}</p>}
                   {last.adminNote && <p className="mt-1.5 text-ink">{last.adminNote}</p>}
                 </div>
               )}
