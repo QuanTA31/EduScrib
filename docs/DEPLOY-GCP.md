@@ -18,7 +18,7 @@ Bạn là người hướng dẫn kỹ thuật kiên nhẫn. Người dùng **ch
 
 ## 2. Bối cảnh và các quyết định đã chốt
 
-- **Ứng dụng:** EduScrib, web quản lý giảng dạy cho giáo viên/gia sư Việt Nam. Backend Spring Boot (Java 21) + PostgreSQL; frontend React (Vite). Repo GitHub **private**: `QuanTA31/PersionalProject`, nhánh `main`.
+- **Ứng dụng:** EduScrib, web quản lý giảng dạy cho giáo viên/gia sư Việt Nam. Backend Spring Boot (Java 21) + PostgreSQL; frontend React (Vite). Repo GitHub **private**: `QuanTA31/EduScrib`, nhánh `main`.
 - **Mục tiêu:** deploy lên Google Cloud bằng Docker + CI/CD để *chạy được trước, sửa lỗi sau*. CI chỉ build, chưa chạy test.
 - **Tài khoản Google Cloud mới**, có $300 credit dùng thử (hết hạn sau 90 ngày). Đã có tên miền mua ở **Mắt Bão (matbao.net)**, quản lý DNS tại Mắt Bão.
 - **Kiến trúc:** 1 VM Compute Engine `e2-medium` (2 vCPU/4 GB, Ubuntu 24.04, ổ 30 GB `pd-balanced`, region `asia-southeast1` Singapore, IP tĩnh) chạy Docker Compose gồm 3 container:

@@ -57,8 +57,9 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      # Plain TCP probe: the image has no curl/wget; Flyway runs before the port opens
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      # Plain TCP probe: the image has no curl/wget; Flyway runs before the port opens.
+      # Must run under bash: /dev/tcp does not exist in dash, which is what CMD-SHELL (sh) uses on Ubuntu.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
       interval: 15s
       timeout: 5s
       retries: 10
