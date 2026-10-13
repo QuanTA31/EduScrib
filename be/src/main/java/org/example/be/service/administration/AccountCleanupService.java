@@ -86,11 +86,11 @@ public class AccountCleanupService {
             select u.id, u.role, u.email, u.username, coalesce(tp.full_name, st0.display_name) as display_name,
                    coalesce(u.last_activity_at, u.last_login_at, u.created_at) as inactive_since
             from identity.users u
-            left join profile.teacher_profiles tp on tp.user_id = u.id
-            left join profile.students st0 on st0.user_id = u.id
+            left join identity.teacher_profiles tp on tp.user_id = u.id
+            left join identity.students st0 on st0.user_id = u.id
             where u.deleted_at is null and u.role in ('TEACHER', 'STUDENT')
               and coalesce(u.last_activity_at, u.last_login_at, u.created_at) < ?
-              and not exists (select 1 from administration.account_cleanup_cases c
+              and not exists (select 1 from platform.account_cleanup_cases c
                               where c.user_id = u.id
                                 and c.cleanup_status in ('FLAGGED', 'WARNED', 'APPROVED', 'SOFT_DELETED'))
               and not exists (select 1 from subscription.teacher_subscriptions s
@@ -98,7 +98,7 @@ public class AccountCleanupService {
                               where s.teacher_id = u.id and s.subscription_status in ('TRIAL', 'ACTIVE')
                                 and not p.is_default_plan
                                 and (s.current_period_end is null or s.current_period_end > now()))
-              and not exists (select 1 from profile.students st
+              and not exists (select 1 from identity.students st
                               join classroom.class_enrollments e on e.student_id = st.id
                               where st.user_id = u.id and e.deleted_at is null
                                 and e.enrollment_status in ('ACTIVE', 'PAUSED'))
@@ -298,9 +298,9 @@ public class AccountCleanupService {
                                    password_hash = null, email_verified_at = null
                             where id = ? and role <> 'ADMIN'
                             """).param(userId).update();
-            jdbc.sql("update profile.students set guardian_email = null, date_of_birth = null where user_id = ?").param(userId).update();
+            jdbc.sql("update identity.students set guardian_email = null, date_of_birth = null where user_id = ?").param(userId).update();
             jdbc.sql("""
-                            update profile.teacher_profiles set full_name = 'Giáo viên đã xoá', phone_number = null,
+                            update identity.teacher_profiles set full_name = 'Giáo viên đã xoá', phone_number = null,
                                    headline = null, biography = null, is_profile_public = false
                             where user_id = ?
                             """).param(userId).update();
@@ -334,8 +334,8 @@ public class AccountCleanupService {
                         select u.role, u.email, u.username,
                                coalesce(tp.full_name, st.display_name) as display_name
                         from identity.users u
-                        left join profile.teacher_profiles tp on tp.user_id = u.id
-                        left join profile.students st on st.user_id = u.id
+                        left join identity.teacher_profiles tp on tp.user_id = u.id
+                        left join identity.students st on st.user_id = u.id
                         where u.id = ?
                         """).param(c.getUserId()).query().singleRow();
         Instant approvableFrom = c.getWarningSentAt() == null ? null

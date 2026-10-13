@@ -34,12 +34,12 @@ public class TopicMasteryService {
                         select t.id as topic_id, t.topic_name, count(*) as answered,
                                count(*) filter (where ans.is_correct) as correct,
                                sum(ans.awarded_points) as earned, sum(tq.points) as possible
-                        from assessment.test_attempt_answers ans
-                        join assessment.test_attempts a on a.id = ans.attempt_id and a.attempt_status = 'GRADED'
-                        join assessment.tests te on te.id = a.test_id and te.teacher_id = ?
-                        join assessment.test_questions tq on tq.id = ans.test_question_id
-                        join assessment.questions q on q.id = tq.question_id
-                        join assessment.question_topics t on t.id = q.partition_id and t.deleted_at is null
+                        from learning.test_attempt_answers ans
+                        join learning.test_attempts a on a.id = ans.attempt_id and a.attempt_status = 'GRADED'
+                        join learning.tests te on te.id = a.test_id and te.teacher_id = ?
+                        join learning.test_questions tq on tq.id = ans.test_question_id
+                        join learning.questions q on q.id = tq.question_id
+                        join learning.question_topics t on t.id = q.partition_id and t.deleted_at is null
                         where (a.student_id = ? or (a.student_id is null and a.matched_student_id = ?))
                           and a.submitted_at < ? and ans.awarded_points is not null
                         group by t.id, t.topic_name

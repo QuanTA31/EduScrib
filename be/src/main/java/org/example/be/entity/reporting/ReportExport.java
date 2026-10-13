@@ -17,7 +17,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "reporting", name = "report_exports")
+@Table(schema = "learning", name = "report_exports")
 public class ReportExport extends BaseEntity {
 
     public enum Status { PENDING, RUNNING, SUCCEEDED, FAILED }

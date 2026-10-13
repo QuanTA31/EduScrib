@@ -11,6 +11,7 @@ import Badge, { StatusBadge } from '../../../components/ui/Badge.jsx'
 import { Card } from '../../../components/ui/Card.jsx'
 import { Select } from '../../../components/ui/Field.jsx'
 import DataTable from '../../../components/ui/DataTable.jsx'
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.jsx'
 import { EmptyState, QueryState } from '../../../components/ui/Feedback.jsx'
 import { Reveal, RevealGroup, RevealItem } from '../../../components/ui/Reveal.jsx'
 import GenerateInvoicesModal from '../../../features/teacher/components/GenerateInvoicesModal.jsx'
@@ -160,6 +161,16 @@ export default function TuitionPage() {
   const invoices = useInvoices({ ...(classId ? { classId } : {}), ...(monthParam ? { month: monthParam } : {}) })
   const summary = useInvoiceSummary({ month: monthParam, ...(classId ? { classId } : {}) }, !!month)
   const issueDrafts = useIssueDrafts()
+  const [confirmIssue, setConfirmIssue] = useState(false)
+
+  const issueAll = () =>
+    issueDrafts.mutate(classId || null, {
+      onSuccess: (r) => {
+        toast.success(`Đã phát hành ${r.issued} phiếu`)
+        setConfirmIssue(false)
+      },
+      onError: (e) => toast.error(errorMessage(e)),
+    })
 
   const apply = (list) =>
     list.filter((i) => {
@@ -197,17 +208,7 @@ export default function TuitionPage() {
         actions={
           <>
             {drafts > 0 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  window.confirm(`Phát hành ${drafts} phiếu nháp?`) &&
-                  issueDrafts.mutate(classId || null, {
-                    onSuccess: (r) => toast.success(`Đã phát hành ${r.issued} phiếu`),
-                    onError: (e) => toast.error(errorMessage(e)),
-                  })
-                }
-              >
+              <Button variant="secondary" size="sm" onClick={() => setConfirmIssue(true)}>
                 <Send className="size-4" strokeWidth={1.5} /> Phát hành {drafts} phiếu nháp
               </Button>
             )}
@@ -388,6 +389,16 @@ export default function TuitionPage() {
       )}
       <GenerateInvoicesModal open={generating} onClose={() => setGenerating(false)} defaultClassId={classId || undefined} />
       <InvoiceDetailModal invoiceId={selected} onClose={() => setSelected(null)} />
+      <ConfirmDialog
+        open={confirmIssue}
+        onClose={() => setConfirmIssue(false)}
+        tone="primary"
+        title={`Phát hành ${drafts} phiếu nháp?`}
+        description="Học viên có tài khoản nhận thông báo; học viên không tài khoản cần bạn gửi tin nhắn/PDF."
+        confirmLabel="Phát hành"
+        pending={issueDrafts.isPending}
+        onConfirm={issueAll}
+      />
     </>
   )
 }

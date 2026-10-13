@@ -17,7 +17,7 @@ EduScrib/
 ├── CLAUDE.md          # Bootstrap cho Claude (tự nạp mỗi phiên): trạng thái, cách chạy, bản đồ rút gọn
 ├── .claude/rules/     # Quy tắc chi tiết (workflow, product, backend, frontend)
 ├── .claude/agents/    # Subagent multi-agent: architect, coder, tester, reviewer + product-analyst (CLAUDE.md § Quy trình multi-agent)
-├── .claude/scripts/   # agent-diff.sh — diff thay đổi của task cho reviewer
+├── .claude/scripts/   # agent-diff.sh — diff thay đổi của task cho reviewer; db/ — reset DB, chụp catalog (Java, không cần psql)
 ├── start-dev.bat      # Bấm đúp để chạy cả BE + FE (cần PostgreSQL đang chạy)
 ├── stop-dev.bat       # Bấm đúp để tắt BE + FE đã chạy bằng start-dev.bat
 ├── .mcp.json          # MCP Stitch (thiết kế màn hình)
@@ -38,6 +38,7 @@ EduScrib/
 | `.claude/rules/frontend/` | `stack-and-structure` (+ bản đồ route, hook, component, bẫy FE), `design-system`, `responsive`, `scroll-animation`, `ui-screenshot-verification` |
 | `.claude/agents/` | Định nghĩa subagent (frontmatter model/effort/tools + chuẩn làm việc): `architect` (ghi `.claude/PLAN.md`), `coder`, `tester` (ghi `.claude/TEST_REPORT.md` khi fail), `reviewer` (APPROVE/REQUEST_CHANGES); ngoài pipeline: `product-analyst` (đánh giá màn hình + chức năng, research, ghi `.claude/analysis/<ngày>-<phạm-vi>.md`). Quy trình: `CLAUDE.md` § Quy trình multi-agent. `PLAN.md`/`TEST_REPORT.md`/`analysis/` là file tạm (gitignore) |
 | `.claude/scripts/agent-diff.sh` | Lưu baseline cây làm việc (kể cả file untracked) và in diff thay đổi của task cho reviewer; không đụng index/HEAD |
+| `.claude/scripts/db/` | Công cụ Java single-file (JDK 21 + driver PostgreSQL trong `~/.m2`, không thêm dependency): `ResetDb.java` (xoá + tạo lại `eduscrib_test` / `eduscrib --yes`), `CatalogDump.java` (chụp catalog schema/bảng/cột/ràng buộc/index/view/trigger/seed ra text đã sort để `diff`; `--map-legacy` đổi tên schema cũ trước 2026-10-13) |
 | `docs/` | `README.md` (quyết định đã chốt, cách chạy), `PROGRESS.md` (tiến độ, bẫy kỹ thuật), `features.md` (đặc tả module), `auth.md` (đăng nhập), `TEST-CHECKLIST.md` (bản đồ URL + checklist kiểm thử), `DEPLOY-GCP.md` (hướng dẫn deploy từng bước, dùng làm ngữ cảnh cho Claude chat), `DEPLOY-KNOWLEDGE.md` (luồng deploy, vận hành, xem DB qua SSH tunnel, bẫy đã gặp), `PROJECT-STRUCTURE.md` (file này) |
 | `deploy/` | Stack production (`web` Caddy + FE tĩnh + HTTPS tự động, `be`, `db` PostgreSQL; DB `eduscrib` trống, không seed demo): `docker-compose.yml`, `.env.example` (mẫu `/opt/eduscrib/.env` trên VM), `backup.sh` (pg_dump + tar file upload, cron). Dockerfile ở `be/Dockerfile`, `fe/Dockerfile` (+ `fe/Caddyfile`) |
 | `.github/workflows/deploy.yml` | Push `main`: build `eduscrib-be`/`eduscrib-web` → đẩy GHCR → SSH vào VM (`VM_HOST`, `VM_USER`, `VM_SSH_KEY`) `compose pull && up -d`. Chưa chạy test BE |
@@ -54,7 +55,7 @@ be/
     ├── main/java/org/example/be/   # code, chia package theo tầng → module (mục 2.1)
     ├── main/resources/
     │   ├── application.yml, -dev, -prod, -test
-    │   ├── db/migration/        # Flyway V1–V8 (tiếp theo = V9; KHÔNG sửa migration cũ)
+    │   ├── db/migration/        # Flyway baseline V1–V8 theo miền (2026-10-13): foundation, classroom, learning, subscription, finance, platform, views_and_triggers, seed_data — tiếp theo = V9; KHÔNG sửa migration đã chạy
     │   └── fonts/               # Be Vietnam Pro (PDF)
     └── test/java/org/example/be/   # test tích hợp (mục 2.2)
 ```
@@ -96,7 +97,7 @@ Module (tên package con trong từng tầng; cột "Tầng" = các tầng có p
 | `portal` | controller, dto, service | Cổng học viên `/api/v1/student/*`: lịch, điểm, học phí, tài liệu, báo cáo |
 | `portfolio` | controller, dto, entity, repository, service | Trang công khai giáo viên `/t/:slug`, đăng ký học (lead) |
 | `subscription` | controller, dto, service | Gói & thuê bao: chọn gói, VietQR / PayOS, admin xác nhận, gia hạn, hết hạn về Free, tính năng theo gói; `SubscriptionPaymentClosedEvent`; `PlanQuotaService` (đếm/chặn học viên, lớp, dung lượng theo gói ở mọi đường thêm mới), `StorageAddonService` (dung lượng mua thêm: danh mục, add-on của giáo viên, giá theo ngày còn lại, hết hạn/nhắc) |
-| `payment` | controller, dto, entity, repository, service | Thanh toán tự động PayOS (schema `payment`): kết nối PayOS của giáo viên (khoá mã hoá), link thanh toán học phí / gói, webhook có chữ ký, đối soát, ghi nhận tự động (`PayosGateway` → `HttpPayosGateway`, `PayosSignature`) |
+| `payment` | controller, dto, entity, repository, service | Thanh toán tự động PayOS (schema `finance`): kết nối PayOS của giáo viên (khoá mã hoá), link thanh toán học phí / gói, webhook có chữ ký, đối soát, ghi nhận tự động (`PayosGateway` → `HttpPayosGateway`, `PayosSignature`) |
 | `administration` | controller, dto, entity, repository, service | Admin duy nhất: người dùng, góp ý, dọn tài khoản không hoạt động, yêu cầu xoá dữ liệu, dọn dữ liệu hết hạn (03:30) |
 | `notification` | controller, dto, entity, repository, service | Thông báo in-app, email outbox (thử lại 3 lần) |
 | `dashboard` | controller, dto, service | Tổng quan + nhật ký giáo viên |

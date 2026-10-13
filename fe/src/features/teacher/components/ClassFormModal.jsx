@@ -7,6 +7,7 @@ import Button from '../../../components/ui/Button.jsx'
 import { Checkbox, Field, Input, Select, Textarea } from '../../../components/ui/Field.jsx'
 import { useCreateClass, useSubjects, useUpdateClass } from '../api.js'
 import { errorMessage } from '../../../lib/api.js'
+import { conflictMessage } from '../scheduleConflicts.js'
 import { DAY_LABELS, FEE_MODEL_LABELS, isoDate, shortTime } from '../../../lib/format.js'
 
 const toForm = (c) =>
@@ -107,7 +108,12 @@ export default function ClassFormModal({ open, onClose, classroom, onSaved }) {
     const mutation = editing ? update : create
     mutation.mutate(body, {
       onSuccess: (saved) => {
-        toast.success(editing ? 'Đã cập nhật lớp học' : 'Đã tạo lớp và lịch học')
+        const saveMessage = editing ? 'Đã cập nhật lớp học' : 'Đã tạo lớp và lịch học'
+        if (saved?.scheduleConflicts?.length) {
+          toast.warning(`${saveMessage}. ${conflictMessage(saved.scheduleConflicts)}`, { duration: 8000 })
+        } else {
+          toast.success(saveMessage)
+        }
         onSaved?.(saved)
         onClose()
       },
@@ -266,6 +272,16 @@ export default function ClassFormModal({ open, onClose, classroom, onSaved }) {
               </p>
               <Checkbox label="Tính tiền buổi vắng không phép" {...register('chargesUnexcusedAbsence')} />
               <Checkbox label="Tính tiền buổi vắng có phép" {...register('chargesExcusedAbsence')} />
+            </div>
+          )}
+          {feeModel === 'PREPAID_PACKAGE' && (
+            <div className="md:col-span-2">
+              <p className="mb-1 text-sm font-medium">Buổi vắng có trừ vào gói không?</p>
+              <p className="mb-2 text-xs text-ink-muted">
+                Mặc định buổi vắng không trừ vào gói. Bạn có thể chỉnh riêng cho từng học viên.
+              </p>
+              <Checkbox label="Trừ buổi vắng không phép vào gói" {...register('chargesUnexcusedAbsence')} />
+              <Checkbox label="Trừ buổi vắng có phép vào gói" {...register('chargesExcusedAbsence')} />
             </div>
           )}
           <div className="grid grid-cols-1 gap-4 rounded-2xl bg-[#f1f5f9] p-4 md:col-span-2 md:grid-cols-3">

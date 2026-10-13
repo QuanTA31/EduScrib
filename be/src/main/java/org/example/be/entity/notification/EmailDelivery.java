@@ -15,7 +15,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "notification", name = "email_deliveries")
+@Table(schema = "platform", name = "email_deliveries")
 public class EmailDelivery extends BaseEntity {
 
     public enum Status { QUEUED, SENT, FAILED }

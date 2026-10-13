@@ -13,7 +13,7 @@ import org.example.be.entity.BaseEntity;
 @Getter
 @Setter
 @Entity
-@Table(schema = "portfolio", name = "enrollment_leads")
+@Table(schema = "classroom", name = "enrollment_leads")
 public class EnrollmentLead extends BaseEntity {
 
     public enum Status { NEW, CONTACTED, ENROLLED, DROPPED }

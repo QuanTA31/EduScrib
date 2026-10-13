@@ -15,7 +15,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "profile", name = "teacher_students")
+@Table(schema = "identity", name = "teacher_students")
 public class TeacherStudent extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)

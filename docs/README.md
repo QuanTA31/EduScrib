@@ -23,7 +23,7 @@ Ký hiệu: `P1` = MVP, `P2` = sau MVP, `P3` = tuỳ chọn; `?` = còn cần qu
 
    | Biến | Tác dụng |
    |---|---|
-   | `MAIL_ENABLED=true`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Gửi email thật. Mặc định chỉ ghi vào `notification.email_deliveries` + log |
+   | `MAIL_ENABLED=true`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Gửi email thật. Mặc định chỉ ghi vào `platform.email_deliveries` + log |
    | `GOOGLE_CLIENT_ID` | Bật nút "Tiếp tục với Google" (OAuth client Web, origin `http://localhost:5173`). Trống = ẩn nút |
    | `BILLING_BANK_BIN`, `BILLING_BANK_NAME`, `BILLING_ACCOUNT_NUMBER`, `BILLING_ACCOUNT_HOLDER` | Tài khoản nhận tiền mua gói (VietQR). Dev có tài khoản demo BIDV |
    | `APP_URL` | Địa chỉ web trong link email/iCal/bài test (mặc định `http://localhost:5173`). Bắt đầu bằng `https://` thì cookie refresh có cờ `Secure` |
@@ -102,6 +102,8 @@ Dữ liệu demo khác: bài "Kiểm tra 15 phút – Phân số" (Toán 6A) có
 - **Tệp tính vào dung lượng (2026-10-12):** tệp giáo viên tự tải lên — tài liệu, mẫu Excel báo cáo, ảnh đại diện/ảnh bìa trang công khai. **Không** tính tệp hệ thống sinh (phiếu thu PDF, file báo cáo xuất ra, PDF báo cáo tháng) và ảnh góp ý.
 
 **Thanh toán tự động PayOS (2026-10-12):** làm cả hai luồng — **học phí** qua tài khoản PayOS **riêng của từng giáo viên** (tiền vào thẳng tài khoản giáo viên; webhook báo thành công → tự ghi nhận thanh toán + phiếu thu bằng luồng "Ghi nhận thanh toán" sẵn có; giáo viên chưa kết nối thì giữ VietQR thủ công) và **mua/gia hạn gói** qua tài khoản PayOS **của hệ thống** (env; tự kích hoạt/gia hạn; admin xác nhận tay ở `/admin/payments` giữ làm dự phòng; chưa cấu hình thì VietQR như cũ). Gọi PayOS bằng HTTP tự viết (`RestClient` + HMAC-SHA256 của JDK), **không** SDK `payos-java` hay dependency mới.
+
+**Cơ sở dữ liệu (2026-10-13):** gộp migration V1–V17 thành baseline V1–V8 (mọi DB — dev, test, VM — reset một lần; riêng đợt này được sửa/xoá migration cũ, từ V9 lại không sửa migration đã chạy). Bố cục **6 schema**: `identity` (tài khoản + hồ sơ), `classroom` (lớp, lịch, điểm danh, lead), `learning` (khảo thí, bảng điểm, tài liệu, báo cáo), `finance` (học phí + PayOS), `subscription` (gói, dung lượng), `platform` (admin, audit, thông báo, tệp). Nguyên tắc: không gộp bảng nếu làm mất FK/CHECK — giữ 3 bảng giảm giá/phụ thu và bảng giới hạn/tính năng gói (không JSONB); bảng 1-1 chỉ có vài cột trạng thái thì gộp thành cột (nhắc nợ, phiếu thu, mã lớp, đáp án chọn); bảng không dùng thì bỏ (`email_verification_tokens`, `user_notification_preferences`, `teacher_student_comments`). Giữ tên `question_topics` (= phân vùng).
 
 **Dependency đã duyệt (2026-09-30):** Apache POI, OpenPDF (BE); tesseract.js, jspdf (FE); `pdfjs-dist` (FE, duyệt 2026-10-12). Dependency khác phải hỏi trước.
 

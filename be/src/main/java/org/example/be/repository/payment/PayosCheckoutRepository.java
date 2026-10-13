@@ -36,6 +36,6 @@ public interface PayosCheckoutRepository extends JpaRepository<PayosCheckout, Lo
                                                                    PayosCheckout.Status status);
 
     /** Next globally unique PayOS order code. */
-    @Query(value = "select nextval('payment.payos_order_code_seq')", nativeQuery = true)
+    @Query(value = "select nextval('finance.payos_order_code_seq')", nativeQuery = true)
     long nextOrderCode();
 }

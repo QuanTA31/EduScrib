@@ -17,7 +17,7 @@ import java.time.LocalDate;
 @Getter
 @Setter
 @Entity
-@Table(schema = "grading", name = "grade_components")
+@Table(schema = "learning", name = "grade_components")
 public class GradeComponent extends BaseEntity {
 
     /** MANUAL: scores typed by the teacher; ATTENDANCE: score computed from attendance. */

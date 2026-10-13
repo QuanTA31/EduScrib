@@ -167,4 +167,90 @@ class ReportsAndMaterialsTest extends IntegrationTest {
         materialService.delete(teacher, material.id());
         assertThat(materialService.storageUsage(teacher).usedBytes()).isZero();
     }
+
+    // ----- class-wide monthly report zip (fix 15) -----
+
+    /** Creates a class whose students (accounts) are enrolled since the class start; returns [classId, monthStartEpochDay]. */
+    private Long[] classWithStudents(Long teacher, String... names) {
+        LocalDate monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(3);
+        ClassDetailResponse classroom = createClass(teacher, "Toán zip", FeeModel.MONTHLY, 1, monday);
+        for (String name : names) {
+            enrollAccount(teacher, createStudentAccount(name)[1], classroom.id(), monday);
+        }
+        return new Long[]{classroom.id(), monday.withDayOfMonth(1).toEpochDay()};
+    }
+
+    /** Calls the zip endpoint as the given user. */
+    private org.springframework.test.web.servlet.ResultActions callZip(String token, Long classId, LocalDate month) throws Exception {
+        return mockMvc.perform(get("/api/v1/teacher/monthly-reports/pdf-zip").header("Authorization", token)
+                .param("classId", String.valueOf(classId)).param("month", month.toString()));
+    }
+
+    /** Reads the entries of a zip into a name to bytes map (insertion ordered). */
+    private Map<String, byte[]> unzip(byte[] zip) throws IOException {
+        Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new ByteArrayInputStream(zip), StandardCharsets.UTF_8)) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                entries.put(entry.getName(), in.readAllBytes());
+            }
+        }
+        return entries;
+    }
+
+    /** The zip holds one valid PDF per student; drafts are marked, published reports are not. */
+    @Test
+    void classZipHoldsOnePdfPerStudentAndMarksDrafts() throws Exception {
+        Long teacher = createTeacher("Giáo viên");
+        Long[] c = classWithStudents(teacher, "Alpha", "Beta");
+        LocalDate month = LocalDate.ofEpochDay(c[1]);
+        List<MonthlyReportSummary> reports = monthlyReportService.generate(teacher, c[0], month);
+        assertThat(reports).hasSize(2);
+        Long alpha = reports.stream().filter(r -> r.studentName().equals("Alpha")).findFirst().orElseThrow().id();
+        monthlyReportService.publish(teacher, List.of(alpha));
+        byte[] zip = callZip(bearer(teacher, UserRole.TEACHER), c[0], month)
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().contentType("application/zip"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Content-Disposition",
+                        org.hamcrest.Matchers.startsWith("attachment")))
+                .andReturn().getResponse().getContentAsByteArray();
+        Map<String, byte[]> entries = unzip(zip);
+        assertThat(entries.keySet()).containsExactlyInAnyOrder("Alpha.pdf", "Beta (nhap).pdf");
+        assertThat(entries.values()).allSatisfy(b -> assertThat(new String(b, 0, 4, StandardCharsets.ISO_8859_1)).isEqualTo("%PDF"));
+    }
+
+    /** Two students with the same name get distinct entry names. */
+    @Test
+    void classZipDeduplicatesEntryNames() throws Exception {
+        Long teacher = createTeacher("Giáo viên");
+        Long[] c = classWithStudents(teacher, "Trùng tên", "Trùng tên");
+        LocalDate month = LocalDate.ofEpochDay(c[1]);
+        monthlyReportService.generate(teacher, c[0], month);
+        byte[] zip = callZip(bearer(teacher, UserRole.TEACHER), c[0], month).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        Map<String, byte[]> entries = unzip(zip);
+        assertThat(entries).hasSize(2);
+        assertThat(entries.keySet()).allMatch(n -> n.startsWith("Trùng tên") && n.endsWith(".pdf"));
+    }
+
+    /** A class without reports for the month answers 400. */
+    @Test
+    void classZipWithoutReportsIsRejected() throws Exception {
+        Long teacher = createTeacher("Giáo viên");
+        Long[] c = classWithStudents(teacher, "Alpha");
+        callZip(bearer(teacher, UserRole.TEACHER), c[0], LocalDate.ofEpochDay(c[1])).andExpect(status().isBadRequest());
+    }
+
+    /** Another teacher gets 404 and a student gets 403 for the zip endpoint. */
+    @Test
+    void classZipIsTenantIsolatedAndTeacherOnly() throws Exception {
+        Long teacher = createTeacher("Giáo viên");
+        Long other = createTeacher("Giáo viên khác");
+        Long[] c = classWithStudents(teacher, "Alpha");
+        LocalDate month = LocalDate.ofEpochDay(c[1]);
+        monthlyReportService.generate(teacher, c[0], month);
+        callZip(bearer(other, UserRole.TEACHER), c[0], month).andExpect(status().isNotFound());
+        Long[] student = createStudentAccount("Học viên");
+        callZip(bearer(student[0], UserRole.STUDENT), c[0], month).andExpect(status().isForbidden());
+    }
 }

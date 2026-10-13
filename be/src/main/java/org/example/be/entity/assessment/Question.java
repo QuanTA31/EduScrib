@@ -18,7 +18,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "assessment", name = "questions")
+@Table(schema = "learning", name = "questions")
 public class Question extends BaseEntity {
 
     /** Only single choice is supported (kept as a column for later question types). */

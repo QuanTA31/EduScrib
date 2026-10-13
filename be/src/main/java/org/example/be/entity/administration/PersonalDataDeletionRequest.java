@@ -15,7 +15,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "administration", name = "personal_data_deletion_requests")
+@Table(schema = "platform", name = "personal_data_deletion_requests")
 public class PersonalDataDeletionRequest extends BaseEntity {
 
     public enum Status { RECEIVED, IN_PROGRESS, COMPLETED, REJECTED }

@@ -237,10 +237,7 @@ public class TestTakingService {
                 throw ApiException.badRequest("Lựa chọn không hợp lệ");
             }
         }
-        answer.getChoiceIds().clear();
-        if (request.choiceId() != null) {
-            answer.getChoiceIds().add(request.choiceId());
-        }
+        answer.setSelectedChoiceId(request.choiceId());
         answerRepository.save(answer);
     }
 
@@ -308,7 +305,6 @@ public class TestTakingService {
             total = total.add(answer.getAwardedPoints());
         }
         attempt.setSubmittedAt(Instant.now());
-        attempt.setAutomaticScore(total);
         attempt.setTotalScore(total);
         attempt.setAttemptStatus(TestAttempt.Status.GRADED);
         attemptAutoMatcher.tryMatch(test, attempt);
@@ -420,7 +416,7 @@ public class TestTakingService {
 
     /** The single selected choice of an answer, or null when blank. */
     private static Long selected(TestAttemptAnswer answer) {
-        return answer.getChoiceIds().isEmpty() ? null : answer.getChoiceIds().iterator().next();
+        return answer.getSelectedChoiceId();
     }
 
     /** Questions of the given tests in one query, grouped by test id (for max score and question count). */

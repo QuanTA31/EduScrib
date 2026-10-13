@@ -17,7 +17,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "reporting", name = "report_templates")
+@Table(schema = "learning", name = "report_templates")
 public class ReportTemplate extends BaseEntity {
 
     public enum DataSource { CLASS_ROSTER, ATTENDANCE, TUITION, GRADES, TEST_RESULTS }

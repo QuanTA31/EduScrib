@@ -16,6 +16,7 @@ import org.example.be.dto.user.StudentDtos.StudentResponse;
 import org.example.be.dto.user.StudentDtos.StudentSummaryResponse;
 import org.example.be.dto.user.StudentDtos.TemporaryPasswordResponse;
 import org.example.be.dto.user.StudentDtos.UpdateStudentRequest;
+import org.example.be.dto.user.StudentDtos.WithdrawRequest;
 import org.example.be.service.user.TeacherStudentService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -124,12 +125,13 @@ public class TeacherStudentController {
     }
 
     /**
-     * POST /api/v1/teacher/enrollments/{enrollmentId}/withdraw — teacher only; removes the student from the class
-     * (keeps history).
+     * POST /api/v1/teacher/enrollments/{enrollmentId}/withdraw — teacher only; removes the student from the class as
+     * of the optional body {@code leftOn} (missing = today; 400 when in the future or before the enrollment date),
+     * keeping history; 404 if the enrollment belongs to another teacher.
      */
     @PostMapping("/enrollments/{enrollmentId}/withdraw")
-    public void withdraw(@PathVariable Long enrollmentId) {
-        studentService.withdraw(teacherId(), enrollmentId);
+    public void withdraw(@PathVariable Long enrollmentId, @RequestBody(required = false) WithdrawRequest request) {
+        studentService.withdraw(teacherId(), enrollmentId, request == null ? null : request.leftOn());
     }
 
     /** POST /api/v1/teacher/enrollments/{enrollmentId}/pause — teacher only; pauses or resumes an enrollment. */

@@ -14,7 +14,7 @@ import org.example.be.entity.BaseEntity;
 @Getter
 @Setter
 @Entity
-@Table(schema = "assessment", name = "test_generation_rules")
+@Table(schema = "learning", name = "test_generation_rules")
 public class TestGenerationRule extends BaseEntity {
 
     @Column(name = "test_id", nullable = false)

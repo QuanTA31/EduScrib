@@ -5,8 +5,9 @@ import RadialProgress from '../../components/ui/RadialProgress.jsx'
 import { Card } from '../../components/ui/Card.jsx'
 import { EmptyState, QueryState } from '../../components/ui/Feedback.jsx'
 import { Reveal } from '../../components/ui/Reveal.jsx'
-import { useStudentGrades } from '../../features/student/api.js'
+import { useStudentClasses, useStudentGrades } from '../../features/student/api.js'
 import PortalFilter from '../../features/student/components/PortalFilter.jsx'
+import NoClassState from '../../features/student/components/NoClassState.jsx'
 import { matchPortalFilter, usePortalClasses } from '../../features/student/portalFilter.js'
 import { score } from '../../lib/format.js'
 
@@ -18,7 +19,7 @@ function ClassSummary({ g }) {
     <div className="rounded-[28px] bg-gradient-to-br from-primary via-[#5b4ef0] to-[#7c3aed] p-5 text-white shadow-glow md:p-6">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="truncate text-lg font-extrabold">{g.className}</p>
+          <p className="line-clamp-2 text-lg font-extrabold break-words">{g.className}</p>
           <p className="truncate text-sm text-white/75">{g.teacherName}</p>
           <p className="mt-4 text-xs font-bold tracking-[0.08em] text-white/70 uppercase">Tổng kết hiện tại</p>
           {g.finalGradePublished ? (
@@ -46,6 +47,7 @@ export default function StudentGradesPage() {
   const grades = useStudentGrades()
   const [filter, setFilter] = useState('')
   const classes = usePortalClasses()
+  const noClass = useStudentClasses().data?.length === 0
   return (
     <>
       <PageHeader
@@ -59,9 +61,13 @@ export default function StudentGradesPage() {
         {(all) => {
           const list = all.filter((g) => matchPortalFilter(g, filter, classes))
           return list.length === 0 ? (
-            <Card>
-              <EmptyState icon={GraduationCap} title="Chưa có bảng điểm" description="Thầy cô chưa tạo đầu điểm cho lớp của bạn." />
-            </Card>
+            all.length === 0 && noClass ? (
+              <NoClassState framed />
+            ) : (
+              <Card>
+                <EmptyState icon={GraduationCap} title="Chưa có bảng điểm" description="Thầy cô chưa công bố đầu điểm nào." />
+              </Card>
+            )
           ) : (
             <div className="grid grid-cols-1 gap-8 xl:grid-cols-2">
               {list.map((g) => (

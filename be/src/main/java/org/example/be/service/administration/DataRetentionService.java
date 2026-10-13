@@ -55,9 +55,9 @@ public class DataRetentionService {
         deleted.put("password_reset_tokens", deleteInBatches("identity.password_reset_tokens", "expires_at < ?", tokenCutoff));
         deleted.put("student_temporary_passwords",
                 deleteInBatches("identity.student_temporary_passwords", "expires_at < ?", tokenCutoff));
-        deleted.put("in_app_notifications", deleteInBatches("notification.in_app_notifications", "created_at < ?",
+        deleted.put("in_app_notifications", deleteInBatches("platform.in_app_notifications", "created_at < ?",
                 Timestamp.from(now.minus(retention.notificationDays(), ChronoUnit.DAYS))));
-        deleted.put("email_deliveries", deleteInBatches("notification.email_deliveries",
+        deleted.put("email_deliveries", deleteInBatches("platform.email_deliveries",
                 "delivery_status <> 'QUEUED' and created_at < ?",
                 Timestamp.from(now.minus(retention.emailDays(), ChronoUnit.DAYS))));
         return deleted;

@@ -14,7 +14,7 @@ import java.time.LocalDate;
 @Getter
 @Setter
 @Entity
-@Table(schema = "profile", name = "students")
+@Table(schema = "identity", name = "students")
 public class Student extends BaseEntity {
 
     @Column(name = "user_id")

@@ -1,4 +1,4 @@
-// Labels for administration.audit_logs actions and their stored old/new values
+// Labels for platform.audit_logs actions and their stored old/new values
 import { ATTENDANCE, INVOICE_STATUS, PLAN_FEATURES } from './labels.js'
 import { fileSize, money } from './format.js'
 

@@ -155,4 +155,38 @@ class TenantIsolationTest extends IntegrationTest {
         org.assertj.core.api.Assertions.assertThat(classroomService.getClass(teacherA, classOfA.id()).classStatus().name())
                 .isEqualTo("ACTIVE");
     }
+
+    /** Teacher B gets 404 when rescheduling a session of teacher A, and the session time is unchanged. */
+    @Test
+    void teacherCannotRescheduleAnotherTeachersSession() throws Exception {
+        SessionResponse session = sessionService.classSessions(teacherA, classOfA.id()).stream()
+                .filter(s -> s.startsAt().isAfter(java.time.Instant.now())).findFirst().orElseThrow();
+        mockMvc.perform(post("/api/v1/teacher/sessions/{id}/reschedule", session.id()).header("Authorization", tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"date\":\"2030-01-01\",\"startTime\":\"07:00\",\"endTime\":\"08:00\"}"))
+                .andExpect(status().isNotFound());
+        SessionResponse after = sessionService.classSessions(teacherA, classOfA.id()).stream()
+                .filter(s -> s.id().equals(session.id())).findFirst().orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(after.startsAt()).isEqualTo(session.startsAt());
+        org.assertj.core.api.Assertions.assertThat(after.rescheduledFrom()).isNull();
+    }
+
+    /** A class of teacher B at the same time as teacher A's class reports no conflict (other tenants stay hidden). */
+    @Test
+    void scheduleConflictsDoNotLeakOtherTeachersClasses() {
+        LocalDate start = LocalDate.now().with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).minusWeeks(2);
+        ClassDetailResponse classOfB = createClass(teacherB, "Lớp của B", FeeModel.PER_SESSION, 100_000, start);
+        org.assertj.core.api.Assertions.assertThat(classOfB.scheduleConflicts()).isEmpty();
+    }
+
+    /** Teacher B cannot rotate or toggle the join code of teacher A's class (404) and the code stays unchanged. */
+    @Test
+    void teacherCannotRotateAnotherTeachersJoinCode() throws Exception {
+        mockMvc.perform(post("/api/v1/teacher/classes/{id}/join-code", classOfA.id()).header("Authorization", tokenB))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/teacher/classes/{id}/join-code?accepting=false", classOfA.id()).header("Authorization", tokenB))
+                .andExpect(status().isNotFound());
+        org.assertj.core.api.Assertions.assertThat(classroomService.rotateJoinCode(teacherA, classOfA.id(), true).joinCode())
+                .isEqualTo(classOfA.joinCode());
+    }
 }

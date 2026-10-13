@@ -151,7 +151,7 @@ public class DevDataSeeder implements ApplicationRunner {
         jdbc.sql("update subscription.teacher_subscriptions set plan_id = (select id from subscription.subscription_plans where plan_code = 'PRO') where teacher_id = ?")
                 .param(ha).update();
         jdbc.sql("""
-                        insert into profile.teacher_experiences (teacher_id, title, organization, start_year, end_year, description, display_order) values
+                        insert into identity.teacher_experiences (teacher_id, title, organization, start_year, end_year, description, display_order) values
                         (?, 'Giáo viên Toán', 'Trường THCS Nguyễn Du, Hà Nội', 2016, 2022, 'Chủ nhiệm và bồi dưỡng học sinh giỏi Toán 9.', 0),
                         (?, 'Gia sư Toán tự do', null, 2022, null, 'Dạy nhóm nhỏ lớp 3–9, luyện thi vào 10.', 1)
                         """).params(ha, ha).update();
@@ -507,7 +507,7 @@ public class DevDataSeeder implements ApplicationRunner {
 
     /** Id of a managed student by display name. */
     private Long managedStudentId(String displayName) {
-        return jdbc.sql("select id from profile.students where display_name = ? and user_id is null")
+        return jdbc.sql("select id from identity.students where display_name = ? and user_id is null")
                 .param(displayName).query(Long.class).single();
     }
 

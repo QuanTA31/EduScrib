@@ -111,8 +111,9 @@ public final class FinanceDtos {
                                          int remainingSessions, List<PrepaidPackageResponse> packages) {
     }
 
+    /** Invoice generation request; {@code classId} null means every open (ACTIVE/PAUSED) class of the teacher. */
     public record GenerateInvoicesRequest(
-            @NotNull Long classId,
+            Long classId,
             @NotNull(message = "Chọn kỳ học phí") LocalDate periodStart,
             @NotNull(message = "Chọn kỳ học phí") LocalDate periodEnd) {
     }
@@ -198,8 +199,13 @@ public final class FinanceDtos {
                                          int paidCount, int draftCount, int collectedPercent) {
     }
 
+    /** Generation result of one class: drafts created, enrollments skipped, and whether it has no tuition policy. */
+    public record ClassGenerateResult(Long classId, String className, int created, int skipped, boolean noPolicy) {
+    }
+
     public record GenerateInvoicesResponse(int created, int skipped, List<InvoiceResponse> invoices, int skippedExisting,
-                                           int skippedPaused, int skippedNoCharge, int skippedPackageBalance) {
+                                           int skippedPaused, int skippedNoCharge, int skippedPackageBalance,
+                                           List<ClassGenerateResult> classes) {
     }
 
     public record BankAccountRequest(

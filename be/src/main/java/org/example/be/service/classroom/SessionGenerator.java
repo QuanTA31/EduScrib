@@ -22,7 +22,8 @@ import java.util.List;
 
 /**
  * Materialises class_sessions from weekly slots in a rolling window (today + N weeks).
- * Idempotent thanks to the unique (weekly_schedule_id, starts_at) index.
+ * Idempotent thanks to the unique (weekly_schedule_id, coalesce(rescheduled_from, starts_at)) index, so
+ * a session moved to another time is not recreated at its original time.
  */
 @Slf4j
 @Service
@@ -63,7 +64,7 @@ public class SessionGenerator {
                     continue;
                 }
                 Instant startsAt = date.atTime(slot.getStartTime()).atZone(zone).toInstant();
-                if (sessionRepository.existsByWeeklyScheduleIdAndStartsAt(slot.getId(), startsAt)) {
+                if (sessionRepository.existsOccurrence(slot.getId(), startsAt)) {
                     continue;
                 }
                 ClassSession session = new ClassSession();

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { FileDown, Link, Plus, Printer, Trash2 } from 'lucide-react'
+import { FileDown, Link, MessageSquareText, Plus, Printer, QrCode, Trash2 } from 'lucide-react'
 import Modal from '../../../components/ui/Modal.jsx'
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.jsx'
 import Button from '../../../components/ui/Button.jsx'
 import { StatusBadge } from '../../../components/ui/Badge.jsx'
 import { Field, Input, Select, Textarea } from '../../../components/ui/Field.jsx'
@@ -21,6 +22,7 @@ import { invoiceBadge, MANUAL_PAYMENT_METHODS, PAYMENT_METHOD } from '../../../l
 import { date, dateTime, FEE_MODEL_LABELS, money } from '../../../lib/format.js'
 import InvoiceDocument from '../../../components/ui/InvoiceDocument.jsx'
 import { downloadFile } from '../../../lib/download.js'
+import { invoiceMessage } from '../invoiceMessage.js'
 
 const pdf = (url) => downloadFile(url, { open: true }).catch((e) => toast.error(e.message))
 
@@ -206,144 +208,243 @@ export default function InvoiceDetailModal({ invoiceId, onClose }) {
   return <InvoiceDialog key={invoiceId ?? 'none'} invoiceId={invoiceId} onClose={onClose} />
 }
 
+// Optional reason (≤ 500 characters) asked in the void dialogs
+function ReasonField({ value, onChange }) {
+  return (
+    <Field label="Lý do huỷ (tuỳ chọn)">
+      {(id) => <Textarea id={id} rows={2} maxLength={500} value={value} onChange={(e) => onChange(e.target.value)} />}
+    </Field>
+  )
+}
+
 function InvoiceDialog({ invoiceId, onClose }) {
   const query = useInvoice(invoiceId)
   const invoice = query.data
   const [editing, setEditing] = useState(false)
+  // Open confirmation: { kind: 'delete' | 'void' } or { kind: 'payment', payment }
+  const [confirm, setConfirm] = useState(null)
+  const [reason, setReason] = useState('')
+  // Message shown in a read-only box when the clipboard is not available
+  const [message, setMessage] = useState(null)
   const issue = useIssueInvoice()
   const remove = useDeleteDraft()
   const voidInvoice = useVoidInvoice()
   const voidPayment = useVoidPayment()
 
-  const act = (mutation, args, message, close) =>
+  const act = (mutation, args, successMessage, close) =>
     mutation.mutate(args, {
       onSuccess: () => {
-        toast.success(message)
+        toast.success(successMessage)
+        setConfirm(null)
         if (close) onClose()
       },
       onError: (e) => toast.error(errorMessage(e)),
     })
 
+  const ask = (next) => {
+    setReason('')
+    setConfirm(next)
+  }
+  const trimmedReason = reason.trim() || null
+
+  const issueMessage = (inv) =>
+    inv.studentHasAccount
+      ? 'Đã phát hành phiếu và gửi thông báo cho học viên'
+      : 'Đã phát hành phiếu. Học viên không có tài khoản — bấm "Sao chép tin nhắn" để gửi cho phụ huynh'
+
+  // Copies the ready-made tuition message; falls back to a selectable box when the clipboard is unavailable
+  const copyMessage = () => {
+    const text = invoiceMessage(invoice)
+    const warnNoBank = () =>
+      !invoice.payee && toast.warning('Chưa có tài khoản ngân hàng — thêm ở Cài đặt để tin nhắn có số tài khoản và mã QR')
+    if (!navigator.clipboard) {
+      setMessage(text)
+      warnNoBank()
+      return
+    }
+    navigator.clipboard.writeText(text).then(
+      () => {
+        toast.success('Đã sao chép tin nhắn học phí')
+        warnNoBank()
+      },
+      () => {
+        setMessage(text)
+        warnNoBank()
+      },
+    )
+  }
+
+  const canMessage = invoice && ['ISSUED', 'PARTIALLY_PAID'].includes(invoice.status) && invoice.remainingAmount > 0
+  const pendingPayment = confirm?.kind === 'payment' ? confirm.payment : null
+
   return (
-    <Modal
-      open={!!invoiceId}
-      onClose={onClose}
-      size="lg"
-      title={invoice ? `Phiếu ${invoice.invoiceNumber}` : 'Phiếu học phí'}
-      subtitle={invoice ? `${invoice.studentName} · ${invoice.className}` : undefined}
-      footer={
-        invoice && (
-          <>
-            {invoice.status === 'DRAFT' && (
-              <>
-                <Button variant="danger-ghost" className="md:mr-auto" onClick={() => act(remove, invoice.id, 'Đã xoá phiếu nháp', true)}>
-                  Xoá nháp
-                </Button>
-                {!editing && (
-                  <Button variant="secondary" onClick={() => setEditing(true)}>
-                    Sửa phiếu
+    <>
+      <Modal
+        open={!!invoiceId}
+        onClose={onClose}
+        size="lg"
+        title={invoice ? `Phiếu ${invoice.invoiceNumber}` : 'Phiếu học phí'}
+        subtitle={invoice ? `${invoice.studentName} · ${invoice.className}` : undefined}
+        footer={
+          invoice && (
+            // Own wrapper so the extra actions wrap on desktop instead of overflowing the modal
+            <div className="flex w-full flex-col-reverse gap-2 md:flex-row md:flex-wrap md:justify-end">
+              {invoice.status === 'DRAFT' && (
+                <>
+                  <Button variant="danger-ghost" className="md:mr-auto" onClick={() => ask({ kind: 'delete' })}>
+                    Xoá nháp
                   </Button>
-                )}
-                <Button variant="solid" onClick={() => act(issue, invoice.id, 'Đã phát hành phiếu và gửi thông báo cho học viên')}>
-                  Phát hành
+                  {!editing && (
+                    <Button variant="secondary" onClick={() => setEditing(true)}>
+                      Sửa phiếu
+                    </Button>
+                  )}
+                  <Button variant="solid" disabled={issue.isPending} onClick={() => act(issue, invoice.id, issueMessage(invoice))}>
+                    Phát hành
+                  </Button>
+                </>
+              )}
+              {['ISSUED', 'PARTIALLY_PAID'].includes(invoice.status) && invoice.payments.length === 0 && (
+                <Button variant="danger-ghost" className="md:mr-auto" onClick={() => ask({ kind: 'void' })}>
+                  Huỷ phiếu
                 </Button>
-              </>
-            )}
-            {['ISSUED', 'PARTIALLY_PAID'].includes(invoice.status) && invoice.payments.length === 0 && (
-              <Button
-                variant="danger-ghost"
-                className="md:mr-auto"
-                onClick={() => act(voidInvoice, { id: invoice.id, reason: 'Giáo viên huỷ phiếu' }, 'Đã huỷ phiếu')}
-              >
-                Huỷ phiếu
-              </Button>
-            )}
-            {invoice.status !== 'DRAFT' && invoice.status !== 'VOID' && (
-              <>
-                <Button variant="secondary" onClick={() => window.print()}>
-                  <Printer className="size-4" strokeWidth={1.5} /> In
+              )}
+              {canMessage && (
+                <Button variant="soft" onClick={copyMessage}>
+                  <MessageSquareText className="size-4" strokeWidth={1.5} /> Sao chép tin nhắn
                 </Button>
-                <Button variant="secondary" onClick={() => pdf(`/teacher/invoices/${invoice.id}/pdf`)}>
-                  <FileDown className="size-4" strokeWidth={1.5} /> Tải PDF
+              )}
+              {canMessage && invoice.vietQrUrl && (
+                <Button variant="secondary" href={invoice.vietQrUrl} target="_blank" rel="noopener noreferrer">
+                  <QrCode className="size-4" strokeWidth={1.5} /> Mở ảnh QR
                 </Button>
-              </>
-            )}
-          </>
-        )
-      }
-    >
-      {!invoice ? (
-        <SkeletonRows rows={5} />
-      ) : (
-        <div className="flex flex-col gap-5">
-          <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
-            <div>
-              <p className="text-xs text-ink-muted">Trạng thái</p>
-              <StatusBadge status={invoiceBadge(invoice)} />
+              )}
+              {invoice.status !== 'DRAFT' && invoice.status !== 'VOID' && (
+                <>
+                  <Button variant="secondary" onClick={() => window.print()}>
+                    <Printer className="size-4" strokeWidth={1.5} /> In
+                  </Button>
+                  <Button variant="secondary" onClick={() => pdf(`/teacher/invoices/${invoice.id}/pdf`)}>
+                    <FileDown className="size-4" strokeWidth={1.5} /> Tải PDF
+                  </Button>
+                </>
+              )}
             </div>
-            <div>
-              <p className="text-xs text-ink-muted">Kỳ học phí</p>
-              <p>
-                {date(invoice.periodStart)} – {date(invoice.periodEnd)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-ink-muted">Cách tính</p>
-              <p>{FEE_MODEL_LABELS[invoice.feeModel]}</p>
-            </div>
-            <div>
-              <p className="text-xs text-ink-muted">Hạn đóng</p>
-              <p className={invoice.overdue ? 'font-medium text-danger' : ''}>{date(invoice.dueDate)}</p>
-            </div>
-          </div>
-
-          {editing ? <DraftEditor invoice={invoice} onDone={() => setEditing(false)} /> : <InvoiceDocument invoice={invoice} />}
-
-          {['ISSUED', 'PARTIALLY_PAID'].includes(invoice.status) && (
-            <div>
-              <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">Ghi nhận thanh toán</p>
-              <div className="flex flex-col gap-3">
-                {invoice.payosEnabled && <PaymentLinkRow invoice={invoice} />}
-                <PaymentForm key={invoice.remainingAmount} invoice={invoice} />
+          )
+        }
+      >
+        {!invoice ? (
+          <SkeletonRows rows={5} />
+        ) : (
+          <div className="flex flex-col gap-5">
+            <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+              <div>
+                <p className="text-xs text-ink-muted">Trạng thái</p>
+                <StatusBadge status={invoiceBadge(invoice)} />
+              </div>
+              <div>
+                <p className="text-xs text-ink-muted">Kỳ học phí</p>
+                <p>
+                  {date(invoice.periodStart)} – {date(invoice.periodEnd)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-ink-muted">Cách tính</p>
+                <p>{FEE_MODEL_LABELS[invoice.feeModel]}</p>
+              </div>
+              <div>
+                <p className="text-xs text-ink-muted">Hạn đóng</p>
+                <p className={invoice.overdue ? 'font-medium text-danger' : ''}>{date(invoice.dueDate)}</p>
               </div>
             </div>
-          )}
 
-          {invoice.payments.length > 0 && (
-            <div>
-              <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">Đã thanh toán</p>
-              <ul className="divide-y divide-line rounded-md border border-line text-sm">
-                {invoice.payments.map((p) => (
-                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
-                    <div>
-                      <p className="font-medium">{money(p.amount)}</p>
-                      <p className="text-xs text-ink-muted">
-                        {dateTime(p.paidAt)} · {PAYMENT_METHOD[p.paymentMethod]}
-                        {p.receiptNumber ? ` · Phiếu thu ${p.receiptNumber}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="xs" onClick={() => pdf(`/teacher/invoices/${invoice.id}/payments/${p.id}/receipt`)}>
-                        <FileDown className="size-3.5" strokeWidth={1.5} /> Phiếu thu PDF
-                      </Button>
-                      <Button
-                        variant="danger-ghost"
-                        size="xs"
-                        onClick={() =>
-                          window.confirm('Huỷ khoản thu này?') &&
-                          act(voidPayment, { invoiceId: invoice.id, paymentId: p.id, reason: 'Ghi nhầm' }, 'Đã huỷ khoản thanh toán')
-                        }
-                      >
-                        Huỷ khoản thu
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
+            {message && (
+              <Field label="Tin nhắn học phí" hint="Chọn toàn bộ, sao chép rồi gửi cho phụ huynh/học viên.">
+                {(id) => <Textarea id={id} rows={8} readOnly value={message} onFocus={(e) => e.target.select()} />}
+              </Field>
+            )}
+
+            {editing ? <DraftEditor invoice={invoice} onDone={() => setEditing(false)} /> : <InvoiceDocument invoice={invoice} />}
+
+            {['ISSUED', 'PARTIALLY_PAID'].includes(invoice.status) && (
+              <div>
+                <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">Ghi nhận thanh toán</p>
+                <div className="flex flex-col gap-3">
+                  {invoice.payosEnabled && <PaymentLinkRow invoice={invoice} />}
+                  <PaymentForm key={invoice.remainingAmount} invoice={invoice} />
+                </div>
+              </div>
+            )}
+
+            {invoice.payments.length > 0 && (
+              <div>
+                <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">Đã thanh toán</p>
+                <ul className="divide-y divide-line rounded-md border border-line text-sm">
+                  {invoice.payments.map((p) => (
+                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                      <div>
+                        <p className="font-medium">{money(p.amount)}</p>
+                        <p className="text-xs text-ink-muted">
+                          {dateTime(p.paidAt)} · {PAYMENT_METHOD[p.paymentMethod]}
+                          {p.receiptNumber ? ` · Phiếu thu ${p.receiptNumber}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex gap-1">
+                        <Button variant="ghost" size="xs" onClick={() => pdf(`/teacher/invoices/${invoice.id}/payments/${p.id}/receipt`)}>
+                          <FileDown className="size-3.5" strokeWidth={1.5} /> Phiếu thu PDF
+                        </Button>
+                        <Button variant="danger-ghost" size="xs" onClick={() => ask({ kind: 'payment', payment: p })}>
+                          Huỷ khoản thu
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+      {invoice && (
+        <>
+          <ConfirmDialog
+            open={confirm?.kind === 'delete'}
+            onClose={() => setConfirm(null)}
+            title="Xoá phiếu nháp?"
+            description={`Xoá phiếu nháp ${invoice.invoiceNumber}? Không thể hoàn tác.`}
+            confirmLabel="Xoá nháp"
+            pending={remove.isPending}
+            onConfirm={() => act(remove, invoice.id, 'Đã xoá phiếu nháp', true)}
+          />
+          <ConfirmDialog
+            open={confirm?.kind === 'void'}
+            onClose={() => setConfirm(null)}
+            title="Huỷ phiếu học phí?"
+            description={`Phiếu ${invoice.invoiceNumber} (${money(invoice.totalAmount)}) sẽ chuyển sang "Đã huỷ" và không thể thu tiền nữa.`}
+            confirmLabel="Huỷ phiếu"
+            pending={voidInvoice.isPending}
+            onConfirm={() => act(voidInvoice, { id: invoice.id, reason: trimmedReason }, 'Đã huỷ phiếu')}
+          >
+            <ReasonField value={reason} onChange={setReason} />
+          </ConfirmDialog>
+          <ConfirmDialog
+            open={!!pendingPayment}
+            onClose={() => setConfirm(null)}
+            title="Huỷ khoản thu?"
+            description={
+              pendingPayment &&
+              `Huỷ khoản thu ${money(pendingPayment.amount)} ngày ${dateTime(pendingPayment.paidAt)}? Số tiền còn phải đóng của phiếu sẽ tăng lại.`
+            }
+            confirmLabel="Huỷ khoản thu"
+            pending={voidPayment.isPending}
+            onConfirm={() =>
+              act(voidPayment, { invoiceId: invoice.id, paymentId: pendingPayment.id, reason: trimmedReason }, 'Đã huỷ khoản thanh toán')
+            }
+          >
+            <ReasonField value={reason} onChange={setReason} />
+          </ConfirmDialog>
+        </>
       )}
-    </Modal>
+    </>
   )
 }

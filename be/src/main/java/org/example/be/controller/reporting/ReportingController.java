@@ -193,6 +193,18 @@ public class ReportingController {
         return monthlyService.unpublish(teacherId(), reportId);
     }
 
+    /**
+     * GET /api/v1/teacher/monthly-reports/pdf-zip — teacher only; one zip holding a PDF per student report of the class
+     * and month; 404 if the class belongs to another teacher, 400 if no report exists yet.
+     */
+    @GetMapping("/api/v1/teacher/monthly-reports/pdf-zip")
+    public ResponseEntity<byte[]> monthlyPdfZip(@RequestParam Long classId,
+                                                @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate month) {
+        byte[] zip = monthlyPdfService.renderZip(monthlyService.classReports(teacherId(), classId, month));
+        String name = "bao-cao-thang-%d-%02d-lop-%d.zip".formatted(month.getYear(), month.getMonthValue(), classId);
+        return Downloads.attachment(zip, MediaType.parseMediaType("application/zip"), name);
+    }
+
     /** GET /api/v1/teacher/monthly-reports/{reportId}/pdf — teacher only; report PDF. */
     @GetMapping("/api/v1/teacher/monthly-reports/{reportId}/pdf")
     public ResponseEntity<byte[]> monthlyPdf(@PathVariable Long reportId) {

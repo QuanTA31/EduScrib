@@ -11,7 +11,7 @@ import org.example.be.entity.BaseEntity;
 @Getter
 @Setter
 @Entity
-@Table(schema = "profile", name = "teacher_experiences")
+@Table(schema = "identity", name = "teacher_experiences")
 public class TeacherExperience extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)

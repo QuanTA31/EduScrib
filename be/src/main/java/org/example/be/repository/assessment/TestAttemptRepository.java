@@ -41,7 +41,7 @@ public interface TestAttemptRepository extends JpaRepository<TestAttempt, Long> 
      * transaction; rows locked by another app instance (or by the taker submitting right now) are skipped.
      */
     @Query(value = """
-            select * from assessment.test_attempts
+            select * from learning.test_attempts
             where attempt_status = 'IN_PROGRESS' and deadline_at < :now
             order by deadline_at
             limit :limit

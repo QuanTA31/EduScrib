@@ -211,17 +211,17 @@ class RemainingFeaturesTest extends IntegrationTest {
         DeletionRequestResponse mine = deletionService.mine(student[0]).getFirst();
         assertThat(mine.dueAt()).isEqualTo(mine.createdAt().plus(20, ChronoUnit.DAYS));
 
-        assertThat(count("select count(*) from notification.in_app_notifications where recipient_user_id = ? "
+        assertThat(count("select count(*) from platform.in_app_notifications where recipient_user_id = ? "
                 + "and notification_type = 'DELETION_REQUEST_RECEIVED' and target_url = ?", admin, ADMIN_TARGET)).isEqualTo(1L);
-        assertThat(count("select count(*) from notification.in_app_notifications where recipient_user_id = ? "
+        assertThat(count("select count(*) from platform.in_app_notifications where recipient_user_id = ? "
                 + "and notification_type = 'DELETION_REQUEST_RECEIVED_ACK'", student[0])).isEqualTo(1L);
-        assertThat(count("select count(*) from notification.email_deliveries where recipient_email = ? "
+        assertThat(count("select count(*) from platform.email_deliveries where recipient_email = ? "
                 + "and email_template = 'DELETION_REQUEST_RECEIVED'", adminEmail)).isEqualTo(1L);
 
-        List<String> adminTexts = jdbc.sql("select coalesce(title, '') || ' ' || coalesce(body, '') from notification.in_app_notifications "
+        List<String> adminTexts = jdbc.sql("select coalesce(title, '') || ' ' || coalesce(body, '') from platform.in_app_notifications "
                         + "where recipient_user_id = ?").param(admin).query(String.class).list();
         assertThat(adminTexts).noneMatch(text -> text.contains(SECRET_REASON));
-        List<String> adminMails = jdbc.sql("select body_html from notification.email_deliveries where recipient_email = ? "
+        List<String> adminMails = jdbc.sql("select body_html from platform.email_deliveries where recipient_email = ? "
                         + "and email_template = 'DELETION_REQUEST_RECEIVED'").param(adminEmail).query(String.class).list();
         assertThat(adminMails).isNotEmpty().noneMatch(html -> html.contains(SECRET_REASON));
     }
@@ -241,7 +241,7 @@ class RemainingFeaturesTest extends IntegrationTest {
 
         // Backdate the request to 18 days ago: due in ~2 days, so it is urgent.
         entityManager.flush();
-        jdbc.sql("update administration.personal_data_deletion_requests set created_at = now() - make_interval(days => 18) where id = ?")
+        jdbc.sql("update platform.personal_data_deletion_requests set created_at = now() - make_interval(days => 18) where id = ?")
                 .param(request.id()).update();
         entityManager.clear();
 

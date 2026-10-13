@@ -30,6 +30,15 @@ export const time = (value) => (value ? dayjs(value).tz(TZ).format('HH:mm') : '�
 export const shortTime = (hhmmss) => (hhmmss ? hhmmss.slice(0, 5) : '')
 export const isoDate = (value) => dayjs(value).format('YYYY-MM-DD')
 
+/** Billing period label: "Tháng MM/yyyy" for a whole calendar month, otherwise "dd/MM/yyyy – dd/MM/yyyy". */
+export const periodLabel = (start, end) => {
+  if (!start || !end) return '—'
+  const from = dayjs(start)
+  const to = dayjs(end)
+  if (from.date() === 1 && from.isSame(to, 'month') && to.date() === to.endOf('month').date()) return `Tháng ${from.format('MM/YYYY')}`
+  return `${from.format('DD/MM/YYYY')} – ${to.format('DD/MM/YYYY')}`
+}
+
 export const DAY_LABELS = { 1: 'Thứ 2', 2: 'Thứ 3', 3: 'Thứ 4', 4: 'Thứ 5', 5: 'Thứ 6', 6: 'Thứ 7', 7: 'Chủ nhật' }
 export const DAY_SHORT = { 1: 'T2', 2: 'T3', 3: 'T4', 4: 'T5', 5: 'T6', 6: 'T7', 7: 'CN' }
 

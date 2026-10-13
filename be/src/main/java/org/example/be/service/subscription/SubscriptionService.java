@@ -35,7 +35,7 @@ public class SubscriptionService {
     /** Price changes must be announced at least this many days before they take effect. */
     public static final int PRICE_CHANGE_NOTICE_DAYS = 30;
     private static final int PRICE_REMINDER_DAYS_BEFORE = 7;
-    /** Limit codes allowed by the subscription_plan_limits check constraint (V1). */
+    /** Limit codes allowed by the subscription_plan_limits check constraint (baseline migration). */
     private static final List<String> LIMIT_CODES = List.of("MAX_ACTIVE_STUDENTS", "MAX_OPEN_CLASSES", "MAX_STORAGE_BYTES",
             "MAX_RECEIPTS_PER_MONTH", "MAX_REPORT_TEMPLATES", "MAX_REPORT_TEMPLATE_BYTES");
 
@@ -67,7 +67,7 @@ public class SubscriptionService {
         return jdbc.sql("""
                         select plan_code, plan_name, plan_description, monthly_price, yearly_price,
                                plan_limits::text as plan_limits, enabled_features::text as enabled_features
-                        from public_site.public_subscription_plans_view order by display_order
+                        from subscription.public_subscription_plans_view order by display_order
                         """)
                 .query((rs, i) -> new PublicPlanResponse(rs.getString("plan_code"), rs.getString("plan_name"),
                         rs.getString("plan_description"), (Long) rs.getObject("monthly_price"),

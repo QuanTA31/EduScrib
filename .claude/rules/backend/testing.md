@@ -32,6 +32,7 @@ paths:
 | `PayosSignatureTest` | unit: chữ ký PayOS tạo link + webhook (`PayosSignature`), mô tả ≤ 9 ký tự |
 | `PayosPaymentTest` | PayOS (mock `@MockitoBean PayosGateway`): kết nối GV, link học viên/công khai/gói, webhook (chữ ký, idempotent, cô lập token), đối soát không ghi trùng với webhook, NEEDS_REVIEW |
 | `PlanQuotaTest` | giới hạn học viên/lớp/dung lượng theo gói (kể cả đường kích hoạt lại, mở lại lớp, mẫu Excel, ảnh trang GT), mua/gia hạn dung lượng mua thêm (add-on), vượt giới hạn sau hết hạn vẫn giữ dữ liệu, cô lập tenant |
+| `DatabaseSchemaTest` | baseline: 6 schema, số bảng/view theo schema, bảng/cột đã bỏ không còn, trigger `updated_at`, 21 bảng xoá mềm, seed gói + dung lượng, sequence PayOS |
 | `BeApplicationTests` | context khởi động |
 
 ## Quy tắc
@@ -44,3 +45,5 @@ paths:
 - Ca phụ thuộc tháng (học phí, báo cáo tháng): truyền ngày tường minh (`enrollAccount(..., enrolledOn)`) — `ReportsAndMaterialsTest` từng hỏng vào ngày 1 hằng tháng.
 - Đổi record/constructor dùng chung → `./mvnw clean compile` (incremental có thể không báo lỗi ở test/devdata).
 - Body đăng nhập: `{"identifier": …, "password": …}` (không phải `login`).
+- `eduscrib_test` còn lịch sử Flyway cũ (báo lệch checksum / "applied migration not resolved locally", vd. sau đợt squash 2026-10-13) → reset: `java -cp ~/.m2/repository/org/postgresql/postgresql/42.7.13/postgresql-42.7.13.jar .claude/scripts/db/ResetDb.java eduscrib_test` (ở gốc repo).
+- Job chạy trong transaction của test dùng chung persistence context: entity đã nạp không được đọc lại từ DB → sau `@Modifying` update phải cập nhật cả bản trong bộ nhớ (xem `PaymentReminderService.send`).

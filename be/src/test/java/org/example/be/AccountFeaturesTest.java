@@ -293,7 +293,7 @@ class AccountFeaturesTest extends IntegrationTest {
         String status = jdbc.sql("select s.subscription_status from subscription.teacher_subscriptions s join subscription.subscription_plans p on p.id = s.plan_id where s.teacher_id = ? and p.plan_code = 'STUDIO'")
                 .param(teacher).query(String.class).single();
         assertThat(status).isEqualTo("EXPIRED");
-        long notifications = jdbc.sql("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = 'SUBSCRIPTION_EXPIRED'")
+        long notifications = jdbc.sql("select count(*) from platform.in_app_notifications where recipient_user_id = ? and notification_type = 'SUBSCRIPTION_EXPIRED'")
                 .param(teacher).query(Long.class).single();
         assertThat(notifications).isEqualTo(1L);
         var plan = subscriptionService.teacherPlan(teacher);
@@ -485,11 +485,11 @@ class AccountFeaturesTest extends IntegrationTest {
         assertThat(jdbc.sql("select count(*) from identity.refresh_tokens where user_id = ? and revoked_at is null")
                 .param(adminId()).query(Long.class).single()).isZero();
         assertThat(authService.login(new LoginRequest(email, "NewAdmin@123"), null).response().user().mustChangePassword()).isTrue();
-        long audits = jdbc.sql("select count(*) from administration.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
+        long audits = jdbc.sql("select count(*) from platform.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
                 .query(Long.class).single();
         assertThat(audits).isEqualTo(1);
         adminBootstrap.resetAdminPassword("NewAdmin@123");
-        assertThat(jdbc.sql("select count(*) from administration.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
+        assertThat(jdbc.sql("select count(*) from platform.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
                 .query(Long.class).single()).isEqualTo(audits);
     }
 
@@ -500,7 +500,7 @@ class AccountFeaturesTest extends IntegrationTest {
         entityManager.flush();
         entityManager.clear();
         assertThat(authService.login(new LoginRequest(adminEmail(), "Admin@12345"), null).response().accessToken()).isNotBlank();
-        assertThat(jdbc.sql("select count(*) from administration.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
+        assertThat(jdbc.sql("select count(*) from platform.audit_logs where action_name = 'PASSWORD_RESET_BY_SERVER'")
                 .query(Long.class).single()).isZero();
     }
 }

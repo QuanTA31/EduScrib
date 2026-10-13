@@ -115,7 +115,7 @@ class DevDemoExtras {
                             current_period_start = now() - interval '25 days', current_period_end = now() + interval '5 days'
                         where teacher_id = ? and subscription_status = 'ACTIVE'
                         """).param(ha).update();
-        // The four default storage add-on tiers (+5/+10/+25/+50 GB) come from migration V11, so no catalog seeding here
+        // The four default storage add-on tiers (+5/+10/+25/+50 GB) come from the baseline seed migration, so no catalog seeding here
         // Cô Hà bought +5 GB until the end of her PRO period (prorated), confirmed by the admin
         PaymentRequestResponse addon = billingService.requestStorageAddon(ha, "PLUS_5GB", null);
         billingService.confirm(adminId, addon.id(), "FT-DEMO-ADDON");
@@ -208,8 +208,8 @@ class DevDemoExtras {
     /** The correct choice, or the first wrong one. */
     private Long choiceOf(Long testQuestionId, boolean correct) {
         return jdbc.sql("""
-                        select c.id from assessment.question_choices c
-                        join assessment.test_questions tq on tq.question_id = c.question_id
+                        select c.id from learning.question_choices c
+                        join learning.test_questions tq on tq.question_id = c.question_id
                         where tq.id = ? and c.is_correct = ? order by c.display_order limit 1
                         """).params(testQuestionId, correct).query(Long.class).single();
     }
@@ -285,6 +285,6 @@ class DevDemoExtras {
         stale.setLastLoginAt(Instant.now().minus(400, ChronoUnit.DAYS));
         stale.setLastActivityAt(Instant.now().minus(400, ChronoUnit.DAYS));
         userRepository.save(stale);
-        jdbc.sql("insert into profile.students (user_id, display_name) values (?, 'Học viên cũ')").param(stale.getId()).update();
+        jdbc.sql("insert into identity.students (user_id, display_name) values (?, 'Học viên cũ')").param(stale.getId()).update();
     }
 }

@@ -18,7 +18,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "assessment", name = "test_attempts")
+@Table(schema = "learning", name = "test_attempts")
 public class TestAttempt extends BaseEntity {
 
     /** GRADED = submitted and auto-graded; SUBMITTED is legacy (no manual grading any more). */
@@ -52,9 +52,6 @@ public class TestAttempt extends BaseEntity {
 
     @Column(name = "submitted_at")
     private Instant submittedAt;
-
-    @Column(name = "automatic_score", precision = 8, scale = 2)
-    private BigDecimal automaticScore;
 
     @Column(name = "total_score", precision = 8, scale = 2)
     private BigDecimal totalScore;

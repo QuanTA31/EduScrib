@@ -40,20 +40,24 @@
 - CRUD lớp: tên, môn, cấp độ, sĩ số tối đa, link Meet/Zoom, học phí (xem Module 6), ngày bắt đầu, **ngày kết thúc (tuỳ chọn)**, trạng thái (đang mở / tạm dừng / đã huỷ).
 - Lịch tuần của lớp (nhiều khung/tuần, ví dụ T2 18h, T5 19h), sửa lịch có hiệu lực từ một ngày (không đổi buổi đã qua).
 - Sinh buổi học tự động (cửa sổ trượt, vd. 8 tuần); huỷ lớp thì dừng sinh và huỷ các buổi tương lai.
-- Buổi học: huỷ, dời giờ, **thêm buổi ngoài lịch**, **buổi bù** (liên kết buổi gốc), ghi chú/nội dung buổi học, link phòng riêng cho từng buổi.
-- Cảnh báo trùng lịch cho giáo viên (cảnh báo, không chặn cứng); cảnh báo trùng lịch cho học viên học nhiều giáo viên `?` (chỉ học viên thấy).
-- Ghi danh: thêm/bớt học viên vào lớp (học viên có tài khoản hoặc học viên giáo viên tự quản lý), tạm nghỉ, ngày bắt đầu/kết thúc, giảm giá riêng.
+- Buổi học: huỷ, **dời giờ một buổi** (chỉ khi chưa điểm danh/chưa huỷ; buổi hiện "Đã dời từ …", HV cũng thấy; đổi lịch tuần sẽ xếp lại cả buổi đã dời), **thêm buổi ngoài lịch**, **buổi bù** (liên kết buổi gốc), ghi chú/nội dung buổi học, link phòng riêng cho từng buổi.
+- Cảnh báo trùng lịch cho giáo viên (cảnh báo, không chặn cứng) — khi thêm buổi, dời buổi, tạo/sửa lớp và đổi lịch tuần; cảnh báo trùng lịch cho học viên học nhiều giáo viên `?` (chỉ học viên thấy).
+- Ghi danh: thêm/bớt học viên vào lớp (học viên có tài khoản hoặc học viên giáo viên tự quản lý), tạm nghỉ, ngày bắt đầu/kết thúc, giảm giá riêng. **"Nghỉ học" chọn ngày nghỉ** (mặc định hôm nay; không ở tương lai, không trước ngày vào lớp; gọi lại = sửa ngày) — kỳ thu sau ngày nghỉ không lập phiếu cho học viên đó; phiếu đã lập không tự thay đổi.
+- Thao tác khó hoàn tác (kết thúc/huỷ lớp, cho nghỉ học) hỏi xác nhận bằng hộp thoại trong app.
 - Điểm danh từng buổi: có mặt / vắng / đi trễ / vắng có phép; sửa sau có ghi log.
 - Lịch: xem tuần/tháng cho giáo viên, học viên (gộp mọi giáo viên); feed iCal có token bí mật.
 - Xuất danh sách lớp/điểm danh ra Excel — P2, thực hiện qua Module R (Excel mẫu do giáo viên tự tạo).
 
 ## Module 6 — Học phí (P1)
 - Mô hình theo lớp: theo tháng / theo buổi / gói buổi trả trước.
-- **Chính sách vắng do giáo viên chọn** (mặc định không trừ); cấu hình ở mức lớp, ghi đè ở mức học viên.
+- **Chính sách vắng do giáo viên chọn** (mặc định không trừ); cấu hình ở mức lớp, ghi đè ở mức học viên. Áp cho lớp theo buổi (tính tiền buổi vắng) và lớp gói ("trừ buổi vắng vào gói" — chọn ngay ở form tạo/sửa lớp).
 - **Học phí riêng từng học viên:** mức riêng, tăng (phụ thu) / giảm theo % hoặc số tiền trong khoảng ngày; thêm/bớt buổi tính theo mô hình (xem `README.md`). Gói trả trước tự trừ buổi theo điểm danh, cho phép "nợ buổi".
 - **Điều chỉnh số buổi (+/−) có lý do** cho từng học viên/kỳ (dạy thêm, lịch chưa cập nhật); có lịch sử.
 - **Giảm học phí:** theo % hoặc số tiền, theo học viên/lớp, có thời hạn hoặc vĩnh viễn; miễn phí một số buổi.
 - Lập phiếu học phí theo kỳ (tự tính từ điểm danh + điều chỉnh + giảm giá, giáo viên xem/sửa trước khi chốt); số tiền lưu snapshot. Học viên **tạm nghỉ** không được lập phiếu theo kỳ (kể cả lớp theo buổi có buổi đã học — mở lại "Đang học" rồi lập lại); lớp theo buổi bỏ qua học viên không có buổi tính tiền và không có điều chỉnh; lớp tháng/buổi không cho kỳ thu **chồng lấn** kỳ đã lập. "Miễn phí N buổi" chỉ dùng cho lớp theo buổi (lớp tháng dùng giảm %/số tiền, lớp gói dùng "Thêm/bớt buổi").
+- **Lập phiếu "Tất cả lớp đang mở"** (mặc định ở màn Học phí): một lần lập cho mọi lớp Đang học + Tạm dừng của giáo viên (lớp Kết thúc/Huỷ chỉ lập khi chọn đích danh); lớp chưa thiết lập học phí được bỏ qua và báo tên; kết quả kèm số phiếu theo từng lớp. Nút nhanh "Tháng trước" / "Tháng này".
+- **"Sao chép tin nhắn"** ở phiếu đã phát hành còn nợ: đoạn văn soạn sẵn (lớp, học viên, kỳ, số tiền còn phải đóng, giá đóng sớm, hạn, ngân hàng – STK – chủ TK, nội dung chuyển khoản, link ảnh VietQR, tên giáo viên) để giáo viên tự gửi qua kênh ngoài (hệ thống không gửi Zalo/SMS); "Mở ảnh QR" để lưu/chia sẻ ảnh. Phát hành phiếu của học viên không tài khoản → nhắc giáo viên gửi tin nhắn.
+- Xoá nháp, huỷ phiếu, huỷ khoản thu (ô lý do tuỳ chọn), phát hành hàng loạt đều hỏi xác nhận bằng hộp thoại trong app.
 - Ghi nhận thanh toán (chuyển khoản/tiền mặt/khác) kèm **ngày thu** (không được ở tương lai), thanh toán một phần, đánh dấu đã đóng. Huỷ một khoản thu → gỡ dòng "Ưu đãi đóng sớm" (nếu có) và xét lại ưu đãi theo các khoản còn lại.
 - Phiếu thu PDF + mã VietQR (cần tài khoản ngân hàng của giáo viên); học viên (và phụ huynh xem chung) xem học phí của từng giáo viên.
 - **Thanh toán online PayOS (2026-10-12):** giáo viên kết nối tài khoản PayOS riêng ở Cài đặt (tiền vào thẳng tài khoản giáo viên; khoá lưu mã hoá, chỉ hiện 4 ký tự cuối; hệ thống tự đăng ký webhook riêng của giáo viên, chỉ bật cho học viên khi webhook đã xác minh). Học viên bấm "Thanh toán qua PayOS" ở `/learn/tuition`; giáo viên gửi link công khai `/pay/:token` cho người trả (kể cả học viên không tài khoản). Khi PayOS báo nhận tiền (webhook có chữ ký, hoặc đối soát khi người trả quay về trang kết quả) → tự ghi thanh toán hình thức "PayOS" + phiếu thu, cập nhật Đóng một phần/Đã đóng, áp ưu đãi đóng sớm, thông báo giáo viên + học viên. Một khoản tiền chỉ ghi một lần. Tiền đến phiếu đã đóng/đã huỷ hoặc vượt số còn phải thu → không ghi, đánh dấu "cần kiểm tra" (danh sách ở thẻ PayOS trong Cài đặt) và báo giáo viên để ghi tay/hoàn tiền. Giáo viên không ghi tay được hình thức PayOS. Chưa kết nối → VietQR thủ công như cũ.
@@ -69,7 +73,7 @@
 - Học viên có tài khoản xem: lịch, điểm danh, học phí, phiếu thu/VietQR, thông báo. Phụ huynh dùng chung tài khoản/thiết bị nên thấy giống hệt.
 - Học viên không tài khoản (do giáo viên quản lý) **không đăng nhập** nên không có cổng này; giáo viên gửi thông tin qua kênh ngoài hoặc email phụ huynh nếu có.
 - Tổng hợp nhiều giáo viên trên một màn hình, lọc theo giáo viên/môn.
-- Báo cáo tháng từ template (chuyên cần, điểm, nhận xét giáo viên) → web + PDF + email; lưu snapshot bất biến.
+- Báo cáo tháng từ template (chuyên cần, điểm, nhận xét giáo viên) → web + PDF + email; lưu snapshot bất biến. Giáo viên viết nhận xét lần lượt từng em ("Lưu & sang em tiếp theo", hỏi khi bỏ nhận xét chưa lưu), tải PDF cả lớp một lần (.zip, mỗi HV một PDF); học viên không tài khoản không nhận báo cáo, giáo viên tải PDF gửi.
 - Nhận xét của giáo viên cho từng học viên (chỉ giáo viên đó và học viên thấy).
 
 ## Module 3 — Khảo thí (P2)

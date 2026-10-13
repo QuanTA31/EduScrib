@@ -30,7 +30,16 @@ export default function CalendarFeedCard({ description }) {
       <CardBody className="flex flex-col gap-3 text-sm">
         {url ? (
           <>
-            <p className="text-ink-muted">Sao chép liên kết và dán vào Google Calendar → Thêm lịch → Từ URL. Liên kết chỉ hiện một lần.</p>
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-ink-muted">
+              <li>
+                <strong className="font-semibold text-ink">iPhone/iPad:</strong> bấm &quot;Thêm vào Lịch iPhone&quot;.
+              </li>
+              <li>
+                <strong className="font-semibold text-ink">Google Calendar:</strong> mở calendar.google.com trên máy tính → Khác (+) → Từ
+                URL → dán liên kết; lịch sẽ tự hiện trên app điện thoại.
+              </li>
+              <li>Liên kết chỉ hiện một lần.</li>
+            </ul>
             <div className="flex gap-2">
               <Input readOnly value={url} onFocus={(e) => e.target.select()} aria-label="Liên kết lịch" />
               <Button
@@ -42,11 +51,14 @@ export default function CalendarFeedCard({ description }) {
                 <Copy className="size-4" strokeWidth={1.5} />
               </Button>
             </div>
+            <Button variant="secondary" size="sm" className="self-start" href={url.replace(/^https?:/, 'webcal:')}>
+              <CalendarPlus className="size-4" strokeWidth={1.5} /> Thêm vào Lịch iPhone
+            </Button>
           </>
         ) : feed.data?.active ? (
           <p className="text-ink-muted">
             Đang bật từ {date(feed.data.createdAt)}. Vì lý do bảo mật liên kết không hiện lại; tạo liên kết mới nếu cần dán lại (liên kết cũ
-            sẽ ngừng hoạt động).
+            sẽ ngừng hoạt động). Muốn thêm vào máy khác: tạo liên kết mới.
           </p>
         ) : (
           <p className="text-ink-muted">Chưa bật. Lịch trên điện thoại sẽ tự cập nhật khi thêm, đổi hoặc huỷ buổi học.</p>

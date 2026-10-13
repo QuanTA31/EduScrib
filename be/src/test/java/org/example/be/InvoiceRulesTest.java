@@ -485,6 +485,123 @@ class InvoiceRulesTest extends IntegrationTest {
         assertThat(invoice.vietQrUrl()).contains("1111111111");
     }
 
+    /** Creates a class without any tuition policy. */
+    private ClassDetailResponse classWithoutPolicy(Long teacher, String name) {
+        ClassDetailResponse created = createClass(teacher, name, FeeModel.MONTHLY, 1_000_000, start);
+        entityManager.flush();
+        jdbc.sql("delete from finance.class_tuition_policies where class_id = ?").param(created.id()).update();
+        entityManager.clear();
+        return created;
+    }
+
+    @Autowired
+    private jakarta.persistence.EntityManager entityManager;
+    @Autowired
+    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    /** Teacher with an ACTIVE monthly class, an ACTIVE per-session class (one charged session) and an ENDED class. */
+    private ClassDetailResponse[] threeClasses(Long teacher) {
+        ClassDetailResponse monthly = createClass(teacher, "Tháng", FeeModel.MONTHLY, 1_000_000, start);
+        createManagedStudent(teacher, "An", monthly.id());
+        ClassDetailResponse perSession = createClass(teacher, "Buổi", FeeModel.PER_SESSION, 100_000, start);
+        createManagedStudent(teacher, "Bình", perSession.id());
+        markPast(teacher, perSession.id(), teacherStudentService.roster(teacher, perSession.id()).getFirst().enrollmentId());
+        ClassDetailResponse ended = createClass(teacher, "Đã kết thúc", FeeModel.MONTHLY, 1_000_000, start);
+        createManagedStudent(teacher, "Chi", ended.id());
+        classroomService.changeStatus(teacher, ended.id(), org.example.be.entity.classroom.ClassStatus.ENDED);
+        return new ClassDetailResponse[]{monthly, perSession, ended};
+    }
+
+    /** classId null bills every open class and ignores ended ones; a second run creates nothing new. */
+    @Test
+    void generateForAllOpenClasses() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse[] c = threeClasses(teacher);
+        GenerateInvoicesRequest request = new GenerateInvoicesRequest(null, start, LocalDate.now());
+
+        GenerateInvoicesResponse response = invoiceService.generate(teacher, request);
+        assertThat(response.created()).isEqualTo(2);
+        assertThat(response.classes()).extracting(r -> r.classId()).containsExactlyInAnyOrder(c[0].id(), c[1].id());
+
+        GenerateInvoicesResponse again = invoiceService.generate(teacher, request);
+        assertThat(again.created()).isZero();
+        assertThat(again.skippedExisting()).isEqualTo(2);
+    }
+
+    /** A class without a tuition policy is flagged noPolicy instead of failing the whole run. */
+    @Test
+    void classWithoutPolicyIsFlaggedInAllClassesRun() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse noPolicy = classWithoutPolicy(teacher, "Chưa có học phí");
+        GenerateInvoicesResponse response = invoiceService.generate(teacher,
+                new GenerateInvoicesRequest(null, start, LocalDate.now()));
+        assertThat(response.created()).isZero();
+        assertThat(response.classes()).hasSize(1);
+        assertThat(response.classes().getFirst().classId()).isEqualTo(noPolicy.id());
+        assertThat(response.classes().getFirst().noPolicy()).isTrue();
+    }
+
+    /** Naming a class without a policy explicitly is still a 400. */
+    @Test
+    void explicitClassWithoutPolicyIsRejected() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse noPolicy = classWithoutPolicy(teacher, "Chưa có học phí");
+        assertThatThrownBy(() -> invoiceService.generate(teacher,
+                new GenerateInvoicesRequest(noPolicy.id(), start, LocalDate.now())))
+                .isInstanceOf(ApiException.class).hasMessageContaining("Lớp chưa thiết lập học phí");
+    }
+
+    /** A teacher with no open class cannot generate for all classes. */
+    @Test
+    void noOpenClassIsRejected() {
+        Long teacher = createTeacher("Giáo viên");
+        assertThatThrownBy(() -> invoiceService.generate(teacher, new GenerateInvoicesRequest(null, start, LocalDate.now())))
+                .isInstanceOf(ApiException.class);
+    }
+
+    /** Teacher B generating for all classes only bills B's classes; naming A's class gives 404. */
+    @Test
+    void generateAllIsTenantIsolated() throws Exception {
+        Long teacherA = createTeacher("Giáo viên A");
+        Long teacherB = createTeacher("Giáo viên B");
+        ClassDetailResponse classA = createClass(teacherA, "Lớp A", FeeModel.MONTHLY, 1_000_000, start);
+        createManagedStudent(teacherA, "An", classA.id());
+        ClassDetailResponse classB = createClass(teacherB, "Lớp B", FeeModel.MONTHLY, 1_000_000, start);
+        createManagedStudent(teacherB, "Bình", classB.id());
+        String tokenB = bearer(teacherB, UserRole.TEACHER);
+
+        mockMvc.perform(post("/api/v1/teacher/invoices/generate").header("Authorization", tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"periodStart\":\"" + start + "\",\"periodEnd\":\"" + LocalDate.now() + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.created").value(1))
+                .andExpect(jsonPath("$.classes.length()").value(1))
+                .andExpect(jsonPath("$.classes[0].classId").value(classB.id()));
+        assertThat(invoiceService.generate(teacherA, new GenerateInvoicesRequest(classA.id(), start, LocalDate.now()))
+                .created()).isEqualTo(1);
+
+        mockMvc.perform(post("/api/v1/teacher/invoices/generate").header("Authorization", tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"classId\":" + classA.id() + ",\"periodStart\":\"" + start + "\",\"periodEnd\":\""
+                                + LocalDate.now() + "\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    /** The old FE body with a classId still works and returns a single class result. */
+    @Test
+    void oldBodyWithClassIdStillWorks() throws Exception {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse classroom = createClass(teacher, "Toán", FeeModel.MONTHLY, 1_000_000, start);
+        createManagedStudent(teacher, "An", classroom.id());
+        mockMvc.perform(post("/api/v1/teacher/invoices/generate").header("Authorization", bearer(teacher, UserRole.TEACHER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"classId\":" + classroom.id() + ",\"periodStart\":\"" + start + "\",\"periodEnd\":\""
+                                + LocalDate.now() + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.classes.length()").value(1))
+                .andExpect(jsonPath("$.created").value(1));
+    }
+
     /** Enrolls the student account, generates one monthly invoice for the month and issues it; returns the invoice id. */
     private Long issuedMonthlyInvoice(Long teacher, Long studentId, Long classId) {
         enrollAccount(teacher, studentId, classId, first);
@@ -515,5 +632,40 @@ class InvoiceRulesTest extends IntegrationTest {
                 .filter(s -> s.endsAt().isBefore(Instant.now())).findFirst().orElseThrow();
         sessionService.markAttendance(teacher, past.id(), new MarkAttendanceRequest(
                 List.of(new AttendanceItem(enrollmentId, SessionAttendance.Status.PRESENT, null))));
+    }
+
+    /** Each payment gets its own increasing, unique "PT" receipt number per teacher and it is returned in the response. */
+    @Test
+    void receiptNumbersAreSequentialUniqueAndReturned() {
+        Long teacher = createTeacher("Giáo viên phiếu thu");
+        InvoiceResponse invoice = issuedEarlyDiscountInvoice(teacher);
+        invoiceService.recordPayment(teacher, invoice.id(), new PaymentRequest(100_000L, null, TuitionPayment.Method.CASH, null, null));
+        InvoiceResponse after = invoiceService.recordPayment(teacher, invoice.id(),
+                new PaymentRequest(200_000L, null, TuitionPayment.Method.CASH, null, null));
+        List<String> numbers = after.payments().stream().map(p -> p.receiptNumber()).sorted().toList();
+        assertThat(numbers).hasSize(2).doesNotContainNull().doesNotHaveDuplicates();
+        assertThat(numbers).allMatch(n -> n.startsWith("PT"));
+        assertThat(numbers.get(0)).contains(String.valueOf(LocalDate.now(ZONE).getYear()));
+        assertThat(numbers.get(1).compareTo(numbers.get(0))).isPositive();
+    }
+
+    /** A voided payment keeps its receipt number and still counts in the monthly receipt counter. */
+    @Test
+    void voidedPaymentKeepsReceiptAndStillCounts() {
+        Long teacher = createTeacher("Giáo viên huỷ thu");
+        InvoiceResponse invoice = issuedEarlyDiscountInvoice(teacher);
+        InvoiceResponse paid = invoiceService.recordPayment(teacher, invoice.id(),
+                new PaymentRequest(100_000L, null, TuitionPayment.Method.CASH, null, null));
+        Long paymentId = paid.payments().getFirst().id();
+        String number = paid.payments().getFirst().receiptNumber();
+        invoiceService.voidPayment(teacher, invoice.id(), paymentId, "Nhầm");
+
+        assertThat(number).isNotBlank();
+        invoiceRepository.flush();
+        assertThat(jdbc.sql("select count(*) from finance.tuition_payments where id = ? and receipt_number = ? and voided_at is not null")
+                .params(paymentId, number).query(Long.class).single()).isEqualTo(1L);
+        Long counted = jdbc.sql("select receipts_this_month from subscription.teacher_usage_counters_view where teacher_id = ?")
+                .param(teacher).query(Long.class).single();
+        assertThat(counted).isEqualTo(1L);
     }
 }

@@ -101,6 +101,10 @@ public final class StudentDtos {
     public record EnrollRequest(@NotNull Long studentId, LocalDate enrolledOn) {
     }
 
+    /** Optional body of withdraw: the day the student left (null = today). */
+    public record WithdrawRequest(LocalDate leftOn) {
+    }
+
     public record RosterEntryResponse(Long enrollmentId, Long studentId, String displayName, boolean hasAccount,
                                       ClassEnrollment.Status enrollmentStatus, LocalDate enrolledOn, LocalDate leftOn,
                                       long presentCount, long absentCount) {

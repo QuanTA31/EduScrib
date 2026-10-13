@@ -27,6 +27,8 @@ import { Card, CardBody, CardHeader } from '../../../components/ui/Card.jsx'
 import DataTable from '../../../components/ui/DataTable.jsx'
 import { EmptyState, QueryState } from '../../../components/ui/Feedback.jsx'
 import { Reveal } from '../../../components/ui/Reveal.jsx'
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.jsx'
+import { Field, Input } from '../../../components/ui/Field.jsx'
 import ClassFormModal from '../../../features/teacher/components/ClassFormModal.jsx'
 import ScheduleEditModal from '../../../features/teacher/components/ScheduleEditModal.jsx'
 import SessionFormModal from '../../../features/teacher/components/SessionFormModal.jsx'
@@ -70,8 +72,16 @@ function Overview({ c }) {
   const [editingSchedule, setEditingSchedule] = useState(false)
   const changeStatus = useClassStatus(c.id)
   const rotate = useRotateJoinCode(c.id)
+  // Status awaiting confirmation: 'ENDED' | 'CANCELLED' | null
+  const [confirmStatus, setConfirmStatus] = useState(null)
   const setStatus = (status, message) =>
-    changeStatus.mutate(status, { onSuccess: () => toast.success(message), onError: (e) => toast.error(errorMessage(e)) })
+    changeStatus.mutate(status, {
+      onSuccess: () => {
+        toast.success(message)
+        setConfirmStatus(null)
+      },
+      onError: (e) => toast.error(errorMessage(e)),
+    })
 
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
@@ -235,18 +245,10 @@ function Overview({ c }) {
               )}
               {['ACTIVE', 'PAUSED'].includes(c.classStatus) && (
                 <>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => window.confirm('Kết thúc lớp? Các buổi tương lai sẽ bị huỷ.') && setStatus('ENDED', 'Đã kết thúc lớp')}
-                  >
+                  <Button variant="secondary" size="sm" onClick={() => setConfirmStatus('ENDED')}>
                     Kết thúc lớp
                   </Button>
-                  <Button
-                    variant="danger-ghost"
-                    size="sm"
-                    onClick={() => window.confirm('Huỷ lớp? Không thể hoàn tác.') && setStatus('CANCELLED', 'Đã huỷ lớp')}
-                  >
+                  <Button variant="danger-ghost" size="sm" onClick={() => setConfirmStatus('CANCELLED')}>
                     Huỷ lớp
                   </Button>
                 </>
@@ -258,6 +260,25 @@ function Overview({ c }) {
       </div>
       <ClassFormModal open={editing} onClose={() => setEditing(false)} classroom={c} />
       {editingSchedule && <ScheduleEditModal open onClose={() => setEditingSchedule(false)} classroom={c} />}
+      <ConfirmDialog
+        open={confirmStatus === 'ENDED'}
+        onClose={() => setConfirmStatus(null)}
+        tone="primary"
+        title="Kết thúc lớp?"
+        description="Các buổi tương lai sẽ bị huỷ."
+        confirmLabel="Kết thúc lớp"
+        pending={changeStatus.isPending}
+        onConfirm={() => setStatus('ENDED', 'Đã kết thúc lớp')}
+      />
+      <ConfirmDialog
+        open={confirmStatus === 'CANCELLED'}
+        onClose={() => setConfirmStatus(null)}
+        title="Huỷ lớp?"
+        description="Không thể hoàn tác."
+        confirmLabel="Huỷ lớp"
+        pending={changeStatus.isPending}
+        onConfirm={() => setStatus('CANCELLED', 'Đã huỷ lớp')}
+      />
     </div>
   )
 }
@@ -384,6 +405,26 @@ function Students({ c }) {
   const [adding, setAdding] = useState(false)
   const [creating, setCreating] = useState(false)
   const [tuitionEntry, setTuitionEntry] = useState(null)
+  const [today] = useState(() => isoDate(new Date()))
+  // Roster entry being withdrawn and the chosen leaving day
+  const [leaving, setLeaving] = useState(null)
+  const [leftOn, setLeftOn] = useState('')
+
+  const askWithdraw = (entry) => {
+    setLeftOn(today)
+    setLeaving(entry)
+  }
+  const confirmWithdraw = () =>
+    withdraw.mutate(
+      { enrollmentId: leaving.enrollmentId, leftOn },
+      {
+        onSuccess: () => {
+          toast.success('Đã cho học viên nghỉ lớp')
+          setLeaving(null)
+        },
+        onError: (e) => toast.error(errorMessage(e)),
+      },
+    )
 
   return (
     <Card>
@@ -446,14 +487,7 @@ function Students({ c }) {
                         >
                           {r.enrollmentStatus === 'ACTIVE' ? 'Tạm nghỉ' : 'Học lại'}
                         </Button>
-                        <Button
-                          variant="danger-ghost"
-                          size="xs"
-                          onClick={() =>
-                            window.confirm(`Cho ${r.displayName} nghỉ học lớp này?`) &&
-                            withdraw.mutate(r.enrollmentId, { onSuccess: () => toast.success('Đã cho học viên nghỉ lớp') })
-                          }
-                        >
+                        <Button variant="danger-ghost" size="xs" onClick={() => askWithdraw(r)}>
                           Nghỉ học
                         </Button>
                       </div>
@@ -472,6 +506,28 @@ function Students({ c }) {
       </QueryState>
       <StudentFormModal open={creating} onClose={() => setCreating(false)} defaultClassId={c.id} />
       <EnrollmentTuitionModal entry={tuitionEntry} onClose={() => setTuitionEntry(null)} />
+      <ConfirmDialog
+        open={!!leaving}
+        onClose={() => setLeaving(null)}
+        title={leaving ? `Cho ${leaving.displayName} nghỉ học lớp này?` : 'Nghỉ học'}
+        description="Điểm danh và phiếu đã lập được giữ nguyên — phiếu đã lập không tự thay đổi."
+        confirmLabel="Nghỉ học"
+        pending={withdraw.isPending}
+        onConfirm={confirmWithdraw}
+      >
+        <Field label="Ngày nghỉ" required hint={leaving ? `Từ ngày vào lớp ${date(leaving.enrolledOn)} đến hôm nay.` : undefined}>
+          {(id) => (
+            <Input
+              id={id}
+              type="date"
+              min={leaving?.enrolledOn ?? undefined}
+              max={today}
+              value={leftOn}
+              onChange={(e) => setLeftOn(e.target.value)}
+            />
+          )}
+        </Field>
+      </ConfirmDialog>
     </Card>
   )
 }

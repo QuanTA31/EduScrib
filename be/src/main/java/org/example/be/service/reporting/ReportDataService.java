@@ -138,7 +138,7 @@ public class ReportDataService {
             throw ApiException.badRequest("Khoảng thời gian không hợp lệ");
         }
         Map<String, Object> singles = new LinkedHashMap<>();
-        Map<String, Object> teacher = jdbc.sql("select full_name, phone_number from profile.teacher_profiles where user_id = ?")
+        Map<String, Object> teacher = jdbc.sql("select full_name, phone_number from identity.teacher_profiles where user_id = ?")
                 .param(teacherId).query().singleRow();
         singles.put("teacher.name", teacher.get("full_name"));
         singles.put("teacher.phone", teacher.get("phone_number"));
@@ -189,7 +189,7 @@ public class ReportDataService {
                                   and a.attendance_status in ('PRESENT', 'LATE')) as present,
                                (select count(*) from classroom.session_attendances a where a.enrollment_id = e.id
                                   and a.attendance_status in ('ABSENT_EXCUSED', 'ABSENT_UNEXCUSED')) as absent
-                        from classroom.class_enrollments e join profile.students s on s.id = e.student_id
+                        from classroom.class_enrollments e join identity.students s on s.id = e.student_id
                         where e.class_id = ? and e.deleted_at is null
                         order by e.enrollment_status = 'WITHDRAWN', s.display_name
                         """).param(c.getId()).query((rs, i) -> {
@@ -226,7 +226,7 @@ public class ReportDataService {
                                count(a.id) filter (where a.attendance_status = 'ABSENT_EXCUSED') as absent_excused,
                                count(a.id) filter (where a.attendance_status = 'ABSENT_UNEXCUSED') as absent_unexcused
                         from classroom.class_enrollments e
-                        join profile.students s on s.id = e.student_id
+                        join identity.students s on s.id = e.student_id
                         left join classroom.session_attendances a on a.enrollment_id = e.id and a.session_id in (
                           select cs.id from classroom.class_sessions cs where cs.class_id = e.class_id and cs.deleted_at is null
                             and cs.session_status <> 'CANCELLED' and cs.starts_at >= ? and cs.starts_at < ?)
@@ -258,7 +258,7 @@ public class ReportDataService {
                                b.invoice_status, b.is_overdue
                         from finance.tuition_invoice_balances_view b
                         join finance.tuition_invoices i on i.id = b.invoice_id
-                        join profile.students s on s.id = b.student_id
+                        join identity.students s on s.id = b.student_id
                         where b.class_id = ? and b.invoice_status not in ('DRAFT', 'VOID')
                           and b.billing_period_start <= ? and b.billing_period_end >= ?
                         order by s.display_name, b.billing_period_start
@@ -297,7 +297,7 @@ public class ReportDataService {
     private List<Map<String, Object>> grades(Classroom c, List<Long> componentIds, Map<String, Object> singles) {
         List<Map<String, Object>> components = jdbc.sql("""
                         select id, component_name, weight_percent, period_type, period_start, period_end
-                        from grading.grade_components
+                        from learning.grade_components
                         where class_id = ? and deleted_at is null order by display_order, id
                         """).param(c.getId()).query().listOfRows();
         List<Map<String, Object>> slots = selectComponents(components, componentIds);
@@ -314,8 +314,8 @@ public class ReportDataService {
         Map<Long, Map<String, Object>> rows = new LinkedHashMap<>();
         jdbc.sql("""
                         select e.id as enrollment_id, s.display_name, fg.final_score
-                        from classroom.class_enrollments e join profile.students s on s.id = e.student_id
-                        left join grading.enrollment_final_grades_view fg on fg.enrollment_id = e.id
+                        from classroom.class_enrollments e join identity.students s on s.id = e.student_id
+                        left join learning.enrollment_final_grades_view fg on fg.enrollment_id = e.id
                         where e.class_id = ? and e.deleted_at is null and e.enrollment_status <> 'WITHDRAWN'
                         order by s.display_name
                         """).param(c.getId()).query(rs -> {
@@ -325,7 +325,7 @@ public class ReportDataService {
             rows.put(rs.getLong("enrollment_id"), row);
         });
         jdbc.sql("""
-                        select component_id, enrollment_id, component_average from grading.enrollment_grade_component_scores_view
+                        select component_id, enrollment_id, component_average from learning.enrollment_grade_component_scores_view
                         where class_id = ?
                         """).param(c.getId()).query(rs -> {
             Map<String, Object> row = rows.get(rs.getLong("enrollment_id"));
@@ -345,7 +345,7 @@ public class ReportDataService {
         }
         Test test = testRepository.findByIdAndTeacherIdAndDeletedAtIsNull(params.testId(), teacherId)
                 .orElseThrow(() -> ApiException.notFound("bài kiểm tra"));
-        BigDecimal max = jdbc.sql("select coalesce(sum(points), 0) from assessment.test_questions where test_id = ?")
+        BigDecimal max = jdbc.sql("select coalesce(sum(points), 0) from learning.test_questions where test_id = ?")
                 .param(test.getId()).query(BigDecimal.class).single();
         singles.put("test.title", test.getTestTitle());
         singles.put("test.max_score", max);
@@ -353,8 +353,8 @@ public class ReportDataService {
                 : jdbc.sql("select class_name from classroom.classes where id = ?").param(test.getClassId()).query(String.class).single());
         return jdbc.sql("""
                         select a.taker_name, st.display_name, a.submitted_at, a.total_score, a.attempt_status
-                        from assessment.test_attempts a
-                        left join profile.students st on st.id = coalesce(a.student_id, a.matched_student_id)
+                        from learning.test_attempts a
+                        left join identity.students st on st.id = coalesce(a.student_id, a.matched_student_id)
                         where a.test_id = ? and a.attempt_status <> 'IN_PROGRESS'
                         order by coalesce(st.display_name, a.taker_name), a.submitted_at
                         """).param(test.getId()).query((rs, i) -> {

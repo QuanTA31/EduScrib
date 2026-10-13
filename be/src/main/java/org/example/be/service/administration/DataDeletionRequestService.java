@@ -76,8 +76,8 @@ public class DataDeletionRequestService {
             String who = jdbc.sql("""
                             select (case u.role when 'TEACHER' then 'Giáo viên' else 'Học viên' end) || ' ' || coalesce(tp.full_name, st.display_name, u.email, u.username)
                             from identity.users u
-                            left join profile.teacher_profiles tp on tp.user_id = u.id
-                            left join profile.students st on st.user_id = u.id
+                            left join identity.teacher_profiles tp on tp.user_id = u.id
+                            left join identity.students st on st.user_id = u.id
                             where u.id = ?
                             """).param(userId).query(String.class).optional().orElse("Người dùng");
             String body = who + " gửi yêu cầu xoá dữ liệu. Hạn xử lý: " + due + ".";
@@ -196,8 +196,8 @@ public class DataDeletionRequestService {
         Map<String, Object> user = jdbc.sql("""
                         select u.role, coalesce(u.email, u.username) as login, coalesce(tp.full_name, st.display_name) as display_name
                         from identity.users u
-                        left join profile.teacher_profiles tp on tp.user_id = u.id
-                        left join profile.students st on st.user_id = u.id
+                        left join identity.teacher_profiles tp on tp.user_id = u.id
+                        left join identity.students st on st.user_id = u.id
                         where u.id = ?
                         """).param(r.getUserId()).query().singleRow();
         return new DeletionRequestResponse(r.getId(), r.getRequestStatus(), r.getRequestReason(), r.getAdminNote(),

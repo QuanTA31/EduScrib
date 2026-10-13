@@ -16,7 +16,7 @@ import java.time.LocalDate;
 @Getter
 @Setter
 @Entity
-@Table(schema = "reporting", name = "monthly_student_reports")
+@Table(schema = "learning", name = "monthly_student_reports")
 public class MonthlyStudentReport extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)

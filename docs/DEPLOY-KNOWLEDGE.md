@@ -101,6 +101,20 @@ Build lại / deploy lại **không mất dữ liệu**. Chỉ mất khi: `docke
 - Mật khẩu `POSTGRES_PASSWORD` chỉ áp dụng lần đầu tạo DB; đổi `.env` sau đó không đổi mật khẩu thật.
 - Đổi `JWT_SECRET` làm mất khoá PayOS của giáo viên và secret 2FA của admin.
 
+### Reset DB khi đổi baseline (bắt buộc một lần sau đợt gộp migration 2026-10-13)
+
+Ngày 2026-10-13 các migration V1–V17 được gộp thành baseline mới V1–V8 (6 schema `identity`, `classroom`, `learning`, `finance`, `subscription`, `platform`). Image mới chạy trên DB cũ **không khởi động được** (Flyway báo lệch checksum / "applied migration not resolved locally") — không hỏng dữ liệu, nhưng phải reset DB trước. **Toàn bộ dữ liệu trên VM sẽ mất** (tài khoản, lớp, học phí…), nên làm khi chưa có người dùng thật hoặc đã báo trước.
+
+1. Sao lưu: `cd /opt/eduscrib && ./backup.sh` (giữ lại bản `pg_dump` để tra cứu nếu cần).
+2. Dừng app: `docker compose stop be`.
+3. Xoá + tạo lại DB:
+   ```bash
+   docker compose exec db psql -U eduscrib -d postgres -c "DROP DATABASE eduscrib WITH (FORCE);" -c "CREATE DATABASE eduscrib OWNER eduscrib;"
+   ```
+4. Xoá tệp cũ trong volume `eduscrib_storage` (tệp mồ côi khi DB mới — metadata trong `platform.stored_files` đã mất), vd. `docker compose run --rm --no-deps --entrypoint sh be -c 'rm -rf /data/storage/*'` (volume `storage` mount ở `/data/storage` của `be`).
+5. Deploy image mới qua GitHub Actions (Run workflow) — Flyway chạy V1–V8 (log "Successfully applied 8 migrations"), `AdminBootstrap` tạo lại admin từ `.env`, `PlanDefaultsBootstrap` seed giá/giới hạn/tính năng 4 gói.
+6. Đăng nhập admin, đổi mật khẩu, bật lại 2FA; giáo viên (nếu có) đăng ký lại và kết nối lại PayOS.
+
 ## 9. Xem dữ liệu DB bằng DBeaver (SSH tunnel)
 
 PostgreSQL không bao giờ mở ra internet và **không mở cổng 5432 trên firewall của Google Cloud**. Compose chỉ publish `127.0.0.1:5432` (chỉ chính VM). Từ máy bạn dùng đường hầm SSH:
@@ -131,7 +145,7 @@ cd /opt/eduscrib
 docker compose exec db psql -U eduscrib -d eduscrib -c "create role viewer login password 'MAT_KHAU_MANH'; grant pg_read_all_data to viewer;"
 docker compose exec db psql -U eduscrib -d eduscrib -c "alter role viewer password 'MAT_KHAU_MOI';"
 ```
-Xem nhanh không cần DBeaver: `docker compose exec db psql -U eduscrib -d eduscrib` rồi `\dn`, `\dt identity.*`, `\d identity.users`, `\q`.
+Xem nhanh không cần DBeaver: `docker compose exec db psql -U eduscrib -d eduscrib` rồi `\dn` (ra 6 schema `classroom`, `finance`, `identity`, `learning`, `platform`, `subscription` + `public` chứa `flyway_schema_history`), `\dt identity.*`, `\d identity.users`, `\q`.
 
 Khi phải sửa dữ liệu thật: chạy `backup.sh` trước, dùng Manual Commit trong DBeaver (hoặc `begin; ...; rollback;` để thử trước `commit;`). Đừng sửa tay các cột đã mã hoá (khoá PayOS, secret 2FA).
 
@@ -153,6 +167,7 @@ DBeaver tự mở tunnel (không cần cửa sổ PowerShell): tab SSH → Use S
 | `channel 2: open failed: connect failed` ở cửa sổ tunnel | `db` chưa publish cổng 5432 trên VM; deploy lại hoặc `docker compose up -d db` |
 | `bind: Address already in use` | Đổi cổng 5433 sang 5434 ở cả lệnh `ssh -L` và DBeaver |
 | `password authentication failed` | Nhầm cặp user/mật khẩu (`eduscrib` ↔ `DB_PASSWORD`, `viewer` ↔ mật khẩu riêng) |
+| `be` không khởi động, log Flyway "Validate failed" / "Detected applied migration not resolved locally" | DB còn lịch sử migration cũ (trước baseline 2026-10-13) → làm mục 8 "Reset DB khi đổi baseline" |
 | Repo GitHub đã đổi tên | Remote hiện là `https://github.com/QuanTA31/EduScrib.git`; tên image GHCR lấy từ chủ repo (`ghcr.io/quanta31/...`) nên không đổi |
 
 ## 11. Vận hành

@@ -24,7 +24,7 @@ Ký hiệu: **GV** = giáo viên, **HV** = học viên, **AD** = admin, `→` = 
    | HV | `hocviencu` | `Student@123` | Không hoạt động 13 tháng (test dọn tài khoản) |
 
 3. **Link làm bài không cần tài khoản**: tìm dòng `Demo test link` trong log BE, mã `123456`.
-4. **Email**: mặc định không gửi thật, chỉ ghi vào bảng `notification.email_deliveries` + log BE. Muốn xem email thật: bật `MAIL_ENABLED=true` (mailpit/SMTP).
+4. **Email**: mặc định không gửi thật, chỉ ghi vào bảng `platform.email_deliveries` + log BE. Muốn xem email thật: bật `MAIL_ENABLED=true` (mailpit/SMTP).
 5. **Google**: nút "Tiếp tục với Google" chỉ hiện khi có `GOOGLE_CLIENT_ID`; không có thì bỏ qua các mục Google.
 6. Nên test mỗi màn ở **desktop (≥1280px)** và **mobile (390px)** — mobile có drawer menu, HV có thanh điều hướng dưới.
 
@@ -201,10 +201,10 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 
 ### 4.6. Quên / đặt lại mật khẩu — `/forgot-password` → email → `/reset-password?token=…`
 - [ ] Nhập email → màn "Kiểm tra hộp thư" (không lộ email có tồn tại hay không).
-- [ ] Lấy link trong email (hoặc `notification.email_deliveries`) → `/reset-password?token=…` → mật khẩu mới + xác nhận → về `/login`, đăng nhập bằng mật khẩu mới được.
+- [ ] Lấy link trong email (hoặc `platform.email_deliveries`) → `/reset-password?token=…` → mật khẩu mới + xác nhận → về `/login`, đăng nhập bằng mật khẩu mới được.
 - [ ] Dùng lại link lần 2 / link quá 60 phút → lỗi. Mở `/reset-password` không có token → "Liên kết không hợp lệ hoặc đã hết hạn".
 - [ ] Sau đặt lại, phiên đăng nhập khác bị đăng xuất.
-- [ ] Nhập **email admin** → vẫn màn "Kiểm tra hộp thư" nhưng không có email nào được gửi (`notification.email_deliveries` không có dòng `PASSWORD_RESET` cho admin). Khôi phục admin: env `ADMIN_RESET_PASSWORD` + khởi động lại 1 lần → đăng nhập bằng mật khẩu mới, bị buộc đổi, `/admin/audit` có `PASSWORD_RESET_BY_SERVER`.
+- [ ] Nhập **email admin** → vẫn màn "Kiểm tra hộp thư" nhưng không có email nào được gửi (`platform.email_deliveries` không có dòng `PASSWORD_RESET` cho admin). Khôi phục admin: env `ADMIN_RESET_PASSWORD` + khởi động lại 1 lần → đăng nhập bằng mật khẩu mới, bị buộc đổi, `/admin/audit` có `PASSWORD_RESET_BY_SERVER`.
 
 ### 4.7. Đổi mật khẩu — `/change-password`
 - [ ] Từ menu avatar → "Đổi mật khẩu": nhập mật khẩu hiện tại + mới + xác nhận → về trang chủ role. Sai mật khẩu hiện tại → lỗi. "Quay lại" → trang trước.
@@ -237,10 +237,10 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Thẻ lớp: trạng thái, chip mã lớp (bấm → sao chép), lịch tuần, buổi tiếp theo, địa điểm, tiến độ buổi, HV đã nộp học phí tháng này, sĩ số/sức chứa, học phí; "Chi tiết lớp" → `/app/classes/:id`.
 
 ### 6.2. Tạo lớp — `/app/classes` → "Tạo lớp học mới"
-- [ ] Modal 4 phần: Thông tin lớp (tên*, môn có gợi ý, khối, ngày bắt đầu*, ngày kết thúc, sĩ số, link online, địa điểm) · Lịch hằng tuần (thêm/xoá dòng Thứ–Bắt đầu–Kết thúc, tối thiểu 1) · Học phí (Theo buổi / Theo tháng / Gói trả trước, mức phí, số buổi gói, hạn đóng, tính tiền buổi vắng có/không phép (chỉ theo buổi), ưu đãi đóng sớm % hoặc số tiền + số ngày) · Hiển thị & tuyển sinh (giới thiệu công khai, ghi chú nội bộ, hiện lớp / hiện học phí trên trang cá nhân, nhận yêu cầu bằng mã lớp).
+- [ ] Modal 4 phần: Thông tin lớp (tên*, môn có gợi ý, khối, ngày bắt đầu*, ngày kết thúc, sĩ số, link online, địa điểm) · Lịch hằng tuần (thêm/xoá dòng Thứ–Bắt đầu–Kết thúc, tối thiểu 1) · Học phí (Theo buổi / Theo tháng / Gói trả trước, mức phí, số buổi gói, hạn đóng, tính tiền buổi vắng có/không phép (theo buổi) hoặc "Buổi vắng có trừ vào gói không?" — trừ buổi vắng không phép/có phép vào gói (gói trả trước; mặc định không trừ), ưu đãi đóng sớm % hoặc số tiền + số ngày) · Hiển thị & tuyển sinh (giới thiệu công khai, ghi chú nội bộ, hiện lớp / hiện học phí trên trang cá nhân, nhận yêu cầu bằng mã lớp).
 - [ ] Tạo xong → chuyển tới chi tiết lớp; buổi học tự sinh 8 tuần tới.
 - [ ] Ưu đãi % > 100 → lỗi. Đủ giới hạn số lớp đang mở của gói → báo lỗi "Gói hiện tại chỉ cho phép tối đa N lớp đang mở (đang có M)…"; lớp đã kết thúc → "Mở lại lớp" khi đã đủ giới hạn cũng bị chặn (tạm dừng ↔ mở lại không bị chặn).
-- [ ] Tạo lớp trùng giờ lớp khác → vẫn tạo (chỉ cảnh báo).
+- [ ] Tạo lớp trùng giờ lớp khác → vẫn tạo, toast vàng "Lịch trùng giờ với: <lớp> (N buổi, từ dd/MM HH:mm)…" (tối đa 3 lớp); sửa lớp / "Sửa lịch học hằng tuần" trùng giờ cũng báo như vậy.
 
 ### 6.3. Chi tiết lớp — `/app/classes/:classId`
 Đầu trang: breadcrumb "Lớp học" → `/app/classes`; badge trạng thái, "Mã lớp: XXX" (sao chép), sĩ số, học phí; nút "Điểm danh buổi học" (mở thẳng modal điểm danh của buổi hôm nay / buổi gần nhất chưa điểm danh, không có thì → tab Buổi học), "Thêm học viên" (→ tab Học viên).
@@ -250,7 +250,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Chuyên cần 30 ngày qua.
 - [ ] Lịch tuần → "Sửa lịch" (chỉ lớp ACTIVE) → modal: "Áp dụng từ ngày" (≥ hôm nay) + các dòng lịch → "Lưu lịch mới" → buổi tương lai sắp xếp lại, buổi đã qua/đã điểm danh giữ nguyên.
 - [ ] Mã lớp: sao chép; "Tạo mã mới" (mã cũ hết hiệu lực — HV nhập mã cũ bị từ chối); "Tạm ngừng nhận học viên mới" / "Mở nhận học viên mới".
-- [ ] Trạng thái lớp: "Tạm dừng lớp" → "Mở lại lớp" (sinh lịch tiếp); "Kết thúc lớp" (confirm, huỷ buổi tương lai); "Huỷ lớp" (confirm, không hoàn tác) → "Lớp không còn hoạt động".
+- [ ] Trạng thái lớp: "Tạm dừng lớp" → "Mở lại lớp" (sinh lịch tiếp); "Kết thúc lớp" (hộp xác nhận "Các buổi tương lai sẽ bị huỷ."); "Huỷ lớp" (hộp xác nhận đỏ "Không thể hoàn tác.") → "Lớp không còn hoạt động". Lỗi → toast, hộp vẫn mở.
 
 **Tab Buổi học**
 - [ ] Bảng buổi sắp tới; "Xem buổi đã qua" / "Xem buổi sắp tới".
@@ -260,7 +260,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 **Tab Học viên**
 - [ ] "Thêm học viên có sẵn" → modal tìm theo tên → "Thêm" (không hiện HV đã trong lớp hoặc đã nghỉ hẳn).
 - [ ] "Học viên mới" → modal Thêm học viên không tài khoản (lớp chọn sẵn).
-- [ ] Mỗi dòng: Tài khoản (Có/Không), ngày vào lớp, có mặt/vắng, trạng thái; "Học phí riêng" (6.5), "Tạm nghỉ" ↔ "Học lại", "Nghỉ học" (confirm).
+- [ ] Mỗi dòng: Tài khoản (Có/Không), ngày vào lớp, có mặt/vắng, trạng thái; "Học phí riêng" (6.5), "Tạm nghỉ" ↔ "Học lại", "Nghỉ học" → hộp xác nhận có ô **Ngày nghỉ** (mặc định hôm nay, không chọn được ngày tương lai hay trước ngày vào lớp — BE trả 400) + ghi chú "phiếu đã lập không tự thay đổi"; nghỉ từ giữa tháng → lập phiếu tháng sau không có phiếu cho HV đó. Mobile: hộp là bottom sheet.
 - [ ] Vượt giới hạn HV của gói → báo lỗi.
 
 **Tab Học phí**
@@ -279,6 +279,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] HV có đơn xin nghỉ: badge "Xin nghỉ · Chờ duyệt", lý do, nút "Duyệt" / "Từ chối".
 - [ ] "Lưu điểm danh" → buổi chuyển "Đã điểm danh", số liệu chuyên cần cập nhật.
 - [ ] "Huỷ buổi học" (chỉ khi chưa điểm danh ai) → lý do (tuỳ chọn) → "Xác nhận huỷ" → buổi CANCELLED; mở lại → "Khôi phục buổi học".
+- [ ] "Dời giờ" (cạnh "Huỷ buổi học", chỉ khi buổi chưa điểm danh/chưa huỷ) → chọn ngày + giờ → buổi đổi giờ, dòng "Đã dời từ dd/MM/yyyy HH:mm"; trùng giờ buổi khác → toast cảnh báo; dời về đúng giờ gốc → mất dòng "Đã dời"; mở lại lớp (tạm dừng → mở) không sinh buổi ở giờ gốc.
 - [ ] Sửa điểm danh đã lưu → ghi vào Nhật ký thay đổi (`/app/history`).
 
 ### 6.5. Modal "Học phí riêng · <tên HV>"
@@ -289,7 +290,8 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Tab **Gói buổi** (chỉ lớp gói): Đã mua / Đã học / Thêm-bớt / Còn lại (hoặc Nợ), danh sách gói; hết gói → cảnh báo; "Lập phiếu gói mới" → tạo phiếu gói nháp (phát hành ở `/app/tuition`).
 
 ### 6.6. Modal "Lập phiếu học phí theo kỳ"
-- [ ] Chọn lớp, Từ ngày, Đến ngày (mặc định tháng trước) → "Tạo phiếu nháp" → toast "Đã tạo N phiếu nháp · bỏ qua: X đã có phiếu trùng/chồng kỳ, Y đang tạm nghỉ, Z không có buổi tính tiền, W còn buổi trong gói" (chỉ hiện lý do khác 0); không tạo được phiếu nào → "Không có phiếu mới — bỏ qua: …"; lớp không có HV trong kỳ → "Lớp chưa có học viên trong kỳ này".
+- [ ] Lớp: mặc định **"Tất cả lớp đang mở"** khi mở từ `/app/tuition` (lớp đang lọc nếu có; mở từ chi tiết lớp → chọn sẵn lớp đó), Từ ngày, Đến ngày (mặc định tháng trước; nút nhanh "Tháng trước" / "Tháng này") → "Tạo phiếu nháp" → toast "Đã tạo N phiếu nháp [ở K lớp] · bỏ qua: X đã có phiếu trùng/chồng kỳ, Y đang tạm nghỉ, Z không có buổi tính tiền, W còn buổi trong gói" (chỉ hiện lý do khác 0); không tạo được phiếu nào → "Không có phiếu mới — bỏ qua: …"; không có HV nào trong kỳ → "Không có học viên nào cần lập phiếu trong kỳ này".
+- [ ] "Tất cả lớp đang mở": chỉ lập cho lớp Đang học + Tạm dừng (lớp Kết thúc/Huỷ không có phiếu mới — chọn đích danh lớp đã kết thúc vẫn lập được); lớp chưa thiết lập học phí → bỏ qua + toast cảnh báo "Chưa thiết lập học phí: Lớp A, Lớp B"; GV không có lớp mở → lỗi "Bạn chưa có lớp đang mở"; lập lại cùng kỳ → không trùng phiếu. Chọn đích danh lớp chưa có học phí → lỗi "Lớp chưa thiết lập học phí".
 - [ ] HV tạm nghỉ không có phiếu; lớp theo buổi: HV không điểm danh tính tiền và không có điều chỉnh → không có phiếu (không còn phiếu 0 đ); lập lại kỳ chồng lấn kỳ cũ (vd. 15 → 14 tháng sau) → bỏ qua "đã có phiếu trùng/chồng kỳ"; huỷ phiếu cũ rồi lập lại được.
 - [ ] Kiểm tra số tiền: theo buổi = số buổi tính tiền × đơn giá (± quy tắc vắng); theo tháng = mức tháng; dòng giảm giá lớp/riêng, tăng, thêm/bớt buổi xuất hiện đúng.
 
@@ -320,6 +322,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Điều hướng Tuần trước/sau, Tháng trước/sau, "Hôm nay", chuyển Tuần ↔ Tháng giữ ngày đang chọn.
 - [ ] Thẻ tiến độ: "Đã điểm danh x/y buổi", % hoàn thành, số buổi trùng giờ ("hệ thống chỉ cảnh báo, không chặn").
 - [ ] Panel ngày đang chọn: từng buổi (giờ, loại, "Trùng giờ", lớp, nội dung, phòng, trạng thái), "Vào lớp", "Điểm danh"/"Chi tiết" → modal điểm danh (6.4).
+- [ ] Buổi đã dời giờ hiện dòng "Đã dời từ dd/MM HH:mm" trong panel ngày.
 - [ ] Lưới tuần: chip buổi (màu theo trạng thái), bấm ngày để chọn, bấm chip mở modal. Lịch tháng: chọn ngày.
 - [ ] "Thống kê chuyên cần tuần/tháng".
 - [ ] **Đơn xin nghỉ**: danh sách chờ duyệt, "Xem cả đơn đã xử lý", "Duyệt" / "Từ chối". Duyệt đơn buổi đã bắt đầu → ghi "vắng có phép" ngay; buổi tương lai → chỉ ghi nhận.
@@ -414,19 +417,20 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] 4 thẻ: Tổng phải thu, Đã thu thành công (%), Chưa thanh toán (kèm số phiếu nháp), Quá hạn cần thu. Chọn "Kỳ thu tháng …" → thẻ lấy số liệu tổng hợp của kỳ.
 - [ ] Lọc tab Tất cả / Nháp / Chưa đóng / Quá hạn / Đã đóng (URL `?filter=DRAFT|unpaid|overdue|PAID`), lọc kỳ thu, lọc lớp.
 - [ ] Cột: mã phiếu, HV & lớp, kỳ, hạn đóng (đỏ khi quá hạn), phải đóng (+ "Đóng sớm: x đến ngày"), còn lại, trạng thái.
-- [ ] "Phát hành N phiếu nháp" (confirm, theo lớp đang lọc) → HV nhận thông báo.
+- [ ] "Phát hành N phiếu nháp" (theo lớp đang lọc) → hộp xác nhận "Học viên có tài khoản nhận thông báo; học viên không tài khoản cần bạn gửi tin nhắn/PDF" → "Phát hành" → HV nhận thông báo; lỗi → hộp vẫn mở.
 - [ ] "Xuất Excel" → `hoc-phi.xlsx`; "Lập phiếu học phí kỳ mới" → modal 6.6.
 
 ### 11.2. View "Theo học viên" (`?view=students`)
 - [ ] Mỗi HV/lớp: cách tính, học phí (mức riêng gạch mức lớp), khoản tăng/giảm, "+N buổi chờ tính", "Còn/Nợ N buổi" (gói), chưa đóng; "Điều chỉnh" / bấm dòng → modal Học phí riêng (6.5).
 
 ### 11.3. Modal chi tiết phiếu
-- [ ] **Nháp**: "Sửa phiếu" (sửa dòng: loại, nội dung, số lượng, đơn giá; thêm/xoá dòng; ghi chú; tổng mới) → "Lưu phiếu nháp"; "Xoá nháp"; "Phát hành" → gửi thông báo cho HV. Sửa nháp giữ dòng "Thêm/bớt buổi" → khoản điều chỉnh vẫn "Đã tính vào phiếu"; xoá dòng đó → khoản điều chỉnh xoá được và được tính lại ở phiếu sau.
+- [ ] **Nháp**: "Sửa phiếu" (sửa dòng: loại, nội dung, số lượng, đơn giá; thêm/xoá dòng; ghi chú; tổng mới) → "Lưu phiếu nháp"; "Xoá nháp" (hộp xác nhận "Không thể hoàn tác."); "Phát hành" → HV có tài khoản: toast "…gửi thông báo cho học viên"; HV không tài khoản: toast nhắc bấm "Sao chép tin nhắn" để gửi phụ huynh. Sửa nháp giữ dòng "Thêm/bớt buổi" → khoản điều chỉnh vẫn "Đã tính vào phiếu"; xoá dòng đó → khoản điều chỉnh xoá được và được tính lại ở phiếu sau.
 - [ ] **Đã phát hành**: phiếu kèm VietQR (theo tài khoản ngân hàng mặc định ở Cài đặt); "In"; "Tải PDF".
+- [ ] Phiếu Chưa đóng / Đóng một phần còn nợ: **"Sao chép tin nhắn"** → clipboard có đoạn "Thông báo học phí – <lớp>", HV, kỳ, số tiền còn phải đóng, (giá đóng sớm), hạn đóng, ngân hàng – STK – chủ TK, nội dung chuyển khoản = số phiếu, link QR, tên GV; không có clipboard → ô chữ chỉ đọc để tự chọn; chưa có tài khoản ngân hàng → toast cảnh báo thêm ở Cài đặt. "Mở ảnh QR" mở ảnh VietQR ở tab mới. Mobile: nút footer xếp dọc, ≥ 44px.
 - [ ] "Ghi nhận thanh toán": số tiền (mặc định giá ưu đãi đóng sớm nếu còn hạn), **Ngày thu** (mặc định hôm nay, không chọn được ngày tương lai; chọn ngày trước → khoản thu ghi ngày đó, ưu đãi đóng sớm xét theo ngày thu), hình thức (Chuyển khoản / Tiền mặt / Khác), mã giao dịch → "Ghi nhận" → tạo phiếu thu; đóng một phần → "Đóng một phần"; đủ → "Đã đóng". Mobile: form 1 cột, nút "Ghi nhận" rộng toàn chiều ngang.
-- [ ] Danh sách đã thanh toán: "Phiếu thu PDF", "Huỷ khoản thu" (confirm). Khoản tự ghi qua PayOS hiện hình thức "PayOS". Huỷ khoản thu của phiếu đã áp "Ưu đãi đóng sớm" → dòng ưu đãi biến mất, tổng phải đóng trở lại như cũ, phiếu về "Chưa đóng"/"Đóng một phần", giá ưu đãi hiện lại nếu còn hạn.
+- [ ] Danh sách đã thanh toán: "Phiếu thu PDF", "Huỷ khoản thu" (hộp xác nhận nêu số tiền + ngày, ô "Lý do huỷ (tuỳ chọn)"). Khoản tự ghi qua PayOS hiện hình thức "PayOS". Huỷ khoản thu của phiếu đã áp "Ưu đãi đóng sớm" → dòng ưu đãi biến mất, tổng phải đóng trở lại như cũ, phiếu về "Chưa đóng"/"Đóng một phần", giá ưu đãi hiện lại nếu còn hạn.
 - [ ] Hình thức ghi tay không có "PayOS". GV đã bật PayOS + phiếu còn nợ → khối "Sao chép link thanh toán" → link `/pay/<token>` (bấm lại → cùng link).
-- [ ] "Huỷ phiếu" (chỉ khi chưa có khoản thu nào).
+- [ ] "Huỷ phiếu" (chỉ khi chưa có khoản thu nào) → hộp xác nhận đỏ có ô "Lý do huỷ (tuỳ chọn)" (để trống → không ghi lý do).
 - [ ] Vượt "Phiếu thu mỗi tháng" của gói → lỗi.
 - [ ] Mọi sửa học phí/thanh toán xuất hiện ở `/app/history`.
 
@@ -437,8 +441,10 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 ### 12.1. Báo cáo tháng — `/app/reports`
 - [ ] Chọn lớp, tháng (mặc định tháng trước, không quá tháng hiện tại) → "Tạo / cập nhật báo cáo" → bảng HV (chuyên cần, điểm tổng, nhận xét, Nháp/Đã gửi, "Không tài khoản · tải PDF gửi").
 - [ ] Bấm dòng → modal: nhận xét GV → "Lưu nhận xét"; "Cập nhật số liệu"; "Lưu & gửi" → HV nhận thông báo; báo cáo đã gửi → "Thu hồi"; "PDF".
-- [ ] Nội dung báo cáo: Chuyên cần (buổi, có mặt, vắng, %; danh sách buổi), Điểm đã công bố (+ điểm tổng), Bài kiểm tra trong tháng, Mức độ nắm vững theo chủ đề/phân vùng (Yếu/Trung bình/Tốt), Học phí, Nhận xét.
-- [ ] "Gửi N báo cáo" (confirm) gửi hàng loạt các bản nháp.
+- [ ] Nội dung báo cáo: Chuyên cần (buổi, có mặt, vắng, %; danh sách buổi), Điểm đã công bố (+ điểm tổng), Bài kiểm tra trong tháng, Mức độ nắm vững theo phần kiến thức (Yếu/Trung bình/Tốt), Học phí, Nhận xét.
+- [ ] "Gửi N báo cáo" mở hộp xác nhận nêu rõ bao nhiêu HV có tài khoản (nhận thông báo + email) và bao nhiêu HV không tài khoản (không nhận — tải PDF gửi); xác nhận → gửi hàng loạt các bản nháp.
+- [ ] Modal báo cáo nháp: "Lưu & sang em tiếp theo" lưu nhận xét rồi mở em kế (em cuối: nút ẩn); "Em trước"/"Em sau" không lưu; đang có nhận xét chưa lưu mà đóng/chuyển em → hộp "Bỏ nhận xét chưa lưu?" ("Bỏ thay đổi" / "Tiếp tục viết").
+- [ ] "Tải PDF cả lớp (.zip)" (chỉ hiện khi có báo cáo): tải file .zip, mỗi HV một PDF, bản nháp có hậu tố " (nhap)", tên trùng thêm (2), (3); lớp chưa tạo báo cáo → 400.
 
 ### 12.2. Mẫu Excel — `/app/reports?tab=excel`
 - [ ] "Cách tạo mẫu": chọn loại dữ liệu → "Tải mẫu gợi ý", bảng các ô `{{...}}` hợp lệ.
@@ -477,7 +483,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] **Thanh toán online PayOS** (mục 18): chưa kết nối → giải thích + form Client ID / API Key / Checksum Key → "Kết nối"; đã kết nối → khoá dạng `••••1234`, URL webhook + "Sao chép", badge "chờ xác minh webhook" / "Đang hoạt động", lỗi gần nhất + "Xác minh lại", "Nhập khoá mới", "Ngắt kết nối" (confirm); danh sách "Thanh toán cần kiểm tra".
 - [ ] **Nhắc học phí tự động**: bật/tắt, nhắc trước hạn, nhắc quá hạn sau, lặp lại mỗi, số lần tối đa → "Lưu"; dòng ghi chú theo gói (có/không email).
 - [ ] **Gói đang dùng**: giá, hạn, thanh sử dụng (HV, lớp, phiếu thu/tháng, mẫu báo cáo); "Nâng cấp / gia hạn gói" → `/app/billing`.
-- [ ] **Đồng bộ lịch (iCal)**: "Bật đồng bộ lịch" → link `…/api/v1/public/calendar/<token>.ics` hiện 1 lần, sao chép; thêm vào Google Calendar ("Từ URL") thấy buổi dạy; "Tạo liên kết mới" (link cũ ngừng), "Tắt đồng bộ".
+- [ ] **Đồng bộ lịch (iCal)**: "Bật đồng bộ lịch" → link `…/api/v1/public/calendar/<token>.ics` hiện 1 lần, sao chép; thêm vào Google Calendar ("Từ URL") thấy buổi dạy; "Tạo liên kết mới" (link cũ ngừng), "Tắt đồng bộ". Có nút "Thêm vào Lịch iPhone" (`webcal://`; chỉ thử được ở môi trường deploy HTTPS) và hướng dẫn Google Calendar trên máy tính.
 - [ ] **Xoá tài khoản & dữ liệu cá nhân**: "Yêu cầu xoá tài khoản" → lý do → "Gửi yêu cầu" → trạng thái "Đã gửi, chờ xử lý"; "Rút yêu cầu" (khi chưa xử lý). Xem mục 15.8.
 
 ### 12.6. Nhật ký thay đổi — `/app/history`
@@ -502,7 +508,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 
 ### 13.2. Lịch học — `/learn/schedule`
 - [ ] Gộp lịch mọi GV; Tuần/Tháng, trước/sau; lọc theo thầy cô/lớp (chỉ hiện khi học ≥ 2 lớp).
-- [ ] Mỗi buổi: giờ, lớp, GV, loại buổi, phòng, ghi chú điểm danh, "Nghỉ" (buổi huỷ), trạng thái điểm danh, "Trùng giờ" (Minh Anh thứ 2), nút vào phòng online.
+- [ ] Mỗi buổi: giờ, lớp, GV, loại buổi, phòng, ghi chú điểm danh, "Nghỉ" (buổi huỷ), trạng thái điểm danh, "Trùng giờ" (Minh Anh thứ 2), "Đã dời từ dd/MM HH:mm" (buổi GV dời giờ), nút vào phòng online.
 - [ ] "Xin nghỉ" (buổi sắp tới, chưa kết thúc) → lý do* → "Gửi đơn" → badge "Đơn nghỉ · Chờ duyệt"; "Rút đơn xin nghỉ"; sau khi GV duyệt → "Đã duyệt", không xin lại được.
 - [ ] "Chuyên cần của bạn": tỉ lệ, số Đúng giờ / Đi muộn / Có phép / Không phép, lịch sử ("Xem tất cả N buổi" / "Thu gọn").
 
@@ -541,6 +547,11 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Sửa tên hiển thị*, email phụ huynh → "Lưu thay đổi" → GV thấy tên mới.
 - [ ] Mục Đăng nhập: cách đăng nhập (email hoặc username), hướng dẫn quên mật khẩu, "Đổi mật khẩu" → `/change-password`.
 - [ ] Đồng bộ lịch iCal (như 12.5, lịch của mọi lớp).
+- [ ] Sau "Bật đồng bộ lịch": hiện nút "Thêm vào Lịch iPhone" (`webcal://`) + hướng dẫn Google Calendar trên máy tính (webcal chỉ thử được ở môi trường deploy HTTPS, không thử được ở localhost).
+- [ ] HV chưa có lớp (`hocvienmoi`): Lịch, Bài kiểm tra, Bảng điểm, Tài liệu, Báo cáo, Học phí đều hiện "Bạn chưa ở lớp nào" + nút "Vào lớp bằng mã"; có lớp nhưng rỗng thì giữ empty state riêng.
+- [ ] Lịch tuần trên mobile (390px) chỉ liệt kê ngày có buổi + dòng "Không có buổi: …"; cả tuần trống → "Tuần này không có buổi học"; desktop vẫn lưới 7 ô.
+- [ ] Thẻ "Chuyên cần của bạn" đổi số theo bộ lọc thầy cô/lớp; không lọc thì khớp số ở Tổng quan (kể cả khi GV huỷ buổi đã điểm danh); HV học > 1 thầy cô thấy tên thầy ở từng dòng.
+- [ ] Không chữ bị cắt ở 390px: tên lớp hero Bảng điểm, "Buổi học 7 ngày tới", kỳ phiếu học phí (kỳ nguyên tháng hiện "Tháng MM/yyyy").
 - [ ] Yêu cầu xoá tài khoản (như 12.5).
 
 ### 13.11. Góp ý — `/learn/feedback`
@@ -653,7 +664,7 @@ Mỗi luồng cần 2 trình duyệt/cửa sổ ẩn danh (1 GV/AD + 1 HV) để
 | Giờ chạy | Job | Kiểm tra |
 |---|---|---|
 | mỗi 60 giây | Tự nộp bài quá giờ | Bỏ ngang bài có giới hạn thời gian → sau hết giờ bài thành "Hết giờ"/đã chấm |
-| mỗi 30 giây | Gửi email trong hàng đợi | `notification.email_deliveries` chuyển trạng thái; AD Tổng quan "Email hệ thống" |
+| mỗi 30 giây | Gửi email trong hàng đợi | `platform.email_deliveries` chuyển trạng thái; AD Tổng quan "Email hệ thống" |
 | 00:30 hằng ngày | Sinh buổi học tới 8 tuần cho lớp đang mở | Lịch luôn có buổi 8 tuần tới |
 | 03:00 hằng ngày | Dọn tài khoản không hoạt động (đánh dấu, cảnh báo, xoá hẳn sau 30 ngày xoá mềm) | `/admin/cleanup` |
 | 03:30 hằng ngày | Xoá dữ liệu hết hạn lưu giữ | Log "Data retention deleted …" |

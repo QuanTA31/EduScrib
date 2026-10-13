@@ -72,6 +72,22 @@ public class MonthlyReportService {
                 .sorted(java.util.Comparator.comparing(MonthlyReportSummary::studentName)).toList();
     }
 
+    /**
+     * Full reports of a class for the month containing {@code month}, sorted by student name (for the class-wide PDF
+     * zip); 404 if the class is not the teacher's, 400 when no report exists yet.
+     */
+    @Transactional(readOnly = true)
+    public List<MonthlyReportResponse> classReports(Long teacherId, Long classId, LocalDate month) {
+        access.requireClass(teacherId, classId);
+        List<MonthlyReportResponse> reports = reportRepository
+                .findByClassIdAndReportMonthOrderById(classId, month.withDayOfMonth(1)).stream().map(this::toResponse)
+                .sorted(java.util.Comparator.comparing(MonthlyReportResponse::studentName)).toList();
+        if (reports.isEmpty()) {
+            throw ApiException.badRequest("Chưa có báo cáo tháng này — bấm “Tạo / cập nhật báo cáo” trước");
+        }
+        return reports;
+    }
+
     /** Creates (or refreshes unpublished) reports for every student who attended the class during the month. */
     @Transactional
     public List<MonthlyReportSummary> generate(Long teacherId, Long classId, LocalDate month) {
@@ -221,7 +237,7 @@ public class MonthlyReportService {
         // Only what the student may already see: published components and the published final score.
         List<Map<String, Object>> components = jdbc.sql("""
                         select component_name, weight_percent, component_average, published_final_score
-                        from grading.student_visible_grades_view
+                        from learning.student_visible_grades_view
                         where enrollment_id = ? order by display_order
                         """).param(enrollment.getId()).query((rs, i) -> {
             Map<String, Object> c = new LinkedHashMap<>();
@@ -242,8 +258,8 @@ public class MonthlyReportService {
 
         snap.put("tests", jdbc.sql("""
                         select te.test_title, a.submitted_at, a.total_score,
-                               (select sum(tq.points) from assessment.test_questions tq where tq.test_id = te.id) as max_score
-                        from assessment.test_attempts a join assessment.tests te on te.id = a.test_id
+                               (select sum(tq.points) from learning.test_questions tq where tq.test_id = te.id) as max_score
+                        from learning.test_attempts a join learning.tests te on te.id = a.test_id
                         where te.teacher_id = ?
                           and (a.student_id = ? or (a.student_id is null and a.matched_student_id = ?))
                           and a.attempt_status = 'GRADED' and te.result_visibility <> 'HIDDEN'
@@ -344,7 +360,7 @@ public class MonthlyReportService {
         Student s = studentRepository.findById(e.getStudentId()).orElseThrow();
         String className = classroomRepository.findById(r.getClassId()).map(Classroom::getClassName).orElse(null);
         Map<String, Object> teacher = jdbc.sql("""
-                        select full_name, slogan, phone_number from profile.teacher_profiles where user_id = ?
+                        select full_name, slogan, phone_number from identity.teacher_profiles where user_id = ?
                         """).param(r.getTeacherId()).query().listOfRows().stream().findFirst().orElse(Map.of());
         return new MonthlyReportResponse(r.getId(), r.getClassId(), className, s.getDisplayName(),
                 (String) teacher.get("full_name"), r.getReportMonth(), r.getTeacherComment(), r.getPublishedAt(),

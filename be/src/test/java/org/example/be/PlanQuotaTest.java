@@ -23,7 +23,7 @@ import org.example.be.entity.reporting.ReportTemplate;
 import org.example.be.entity.storage.StoredFile;
 import org.example.be.entity.user.TeacherStudentStatus;
 import org.example.be.exception.ApiException;
-import org.example.be.repository.classroom.ClassJoinCodeRepository;
+import org.example.be.repository.classroom.ClassroomRepository;
 import org.example.be.repository.portfolio.EnrollmentLeadRepository;
 import org.example.be.service.material.MaterialService;
 import org.example.be.service.portal.StudentPortalService;
@@ -90,7 +90,7 @@ class PlanQuotaTest extends IntegrationTest {
     @Autowired
     private PortfolioService portfolioService;
     @Autowired
-    private ClassJoinCodeRepository joinCodeRepository;
+    private ClassroomRepository classroomRepository;
     @Autowired
     private EnrollmentLeadRepository leadRepository;
     @Autowired
@@ -144,7 +144,7 @@ class PlanQuotaTest extends IntegrationTest {
     /** Count of ACTIVE student relations. */
     private long activeStudents(Long teacher) {
         entityManager.flush();
-        return jdbc.sql("select count(*) from profile.teacher_students where teacher_id = ? and relationship_status = 'ACTIVE'")
+        return jdbc.sql("select count(*) from identity.teacher_students where teacher_id = ? and relationship_status = 'ACTIVE'")
                 .param(teacher).query(Long.class).single();
     }
 
@@ -169,7 +169,7 @@ class PlanQuotaTest extends IntegrationTest {
     /** Cached storage_used_bytes of a teacher. */
     private long cachedUsed(Long teacher) {
         entityManager.flush();
-        return jdbc.sql("select storage_used_bytes from profile.teacher_profiles where user_id = ?").param(teacher)
+        return jdbc.sql("select storage_used_bytes from identity.teacher_profiles where user_id = ?").param(teacher)
                 .query(Long.class).single();
     }
 
@@ -181,7 +181,7 @@ class PlanQuotaTest extends IntegrationTest {
     /** Number of in-app notifications of a type. */
     private long notifications(Long user, String type) {
         entityManager.flush();
-        return jdbc.sql("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = ?")
+        return jdbc.sql("select count(*) from platform.in_app_notifications where recipient_user_id = ? and notification_type = ?")
                 .params(user, type).query(Long.class).single();
     }
 
@@ -291,7 +291,7 @@ class PlanQuotaTest extends IntegrationTest {
         ClassDetailResponse cls = newClass(teacher, "Lớp");
         newStudent(teacher, "Có sẵn");
         Long[] account = createStudentAccount("Học viên mới");
-        String code = joinCodeRepository.findByClassIdAndActiveTrue(cls.id()).orElseThrow().getJoinCode();
+        String code = classroomRepository.findById(cls.id()).orElseThrow().getJoinCode();
         portalService.requestToJoin(account[0], code);
         entityManager.flush();
         Long requestId = teacherStudentService.pendingJoinRequests(teacher).getFirst().id();
@@ -369,7 +369,7 @@ class PlanQuotaTest extends IntegrationTest {
         entityManager.flush();
         assertThat(cachedUsed(teacher)).isZero();
         assertThat(quotaService.usage(teacher).storage().reportTemplateBytes()).isZero();
-        assertThat(jdbc.sql("select count(*) from common.stored_files where owner_user_id = ? and file_purpose = 'REPORT_TEMPLATE' and deleted_at is null")
+        assertThat(jdbc.sql("select count(*) from platform.stored_files where owner_user_id = ? and file_purpose = 'REPORT_TEMPLATE' and deleted_at is null")
                 .param(teacher).query(Long.class).single()).isZero();
     }
 

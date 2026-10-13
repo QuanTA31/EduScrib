@@ -2,6 +2,7 @@ package org.example.be.service.finance;
 
 import lombok.RequiredArgsConstructor;
 import org.example.be.entity.classroom.ClassEnrollment;
+import org.example.be.entity.classroom.ClassStatus;
 import org.example.be.entity.classroom.Classroom;
 import org.example.be.repository.classroom.ClassEnrollmentRepository;
 import org.example.be.repository.classroom.ClassroomRepository;
@@ -11,6 +12,7 @@ import org.example.be.service.audit.AuditLogService;
 import org.example.be.config.EduscribProperties;
 import org.example.be.util.ExcelKit;
 import org.example.be.exception.ApiException;
+import org.example.be.dto.finance.FinanceDtos.ClassGenerateResult;
 import org.example.be.dto.finance.FinanceDtos.GatewayPaymentResult;
 import org.example.be.dto.finance.FinanceDtos.GenerateInvoicesRequest;
 import org.example.be.dto.finance.FinanceDtos.GenerateInvoicesResponse;
@@ -32,7 +34,6 @@ import org.example.be.entity.finance.ClassDiscount;
 import org.example.be.entity.finance.EnrollmentDiscount;
 import org.example.be.entity.finance.EnrollmentSurcharge;
 import org.example.be.entity.finance.FeeModel;
-import org.example.be.entity.finance.PaymentReceipt;
 import org.example.be.entity.finance.SessionCountAdjustment;
 import org.example.be.entity.finance.TeacherBankAccount;
 import org.example.be.entity.finance.TuitionInvoice;
@@ -42,7 +43,6 @@ import org.example.be.repository.finance.EnrollmentTuitionOverrideRepository;
 import org.example.be.repository.finance.ClassDiscountRepository;
 import org.example.be.repository.finance.EnrollmentDiscountRepository;
 import org.example.be.repository.finance.EnrollmentSurchargeRepository;
-import org.example.be.repository.finance.PaymentReceiptRepository;
 import org.example.be.repository.finance.SessionCountAdjustmentRepository;
 import org.example.be.repository.finance.TeacherBankAccountRepository;
 import org.example.be.repository.finance.TuitionInvoiceLineRepository;
@@ -84,7 +84,6 @@ public class InvoiceService {
     private final TuitionInvoiceRepository invoiceRepository;
     private final TuitionInvoiceLineRepository lineRepository;
     private final TuitionPaymentRepository paymentRepository;
-    private final PaymentReceiptRepository receiptRepository;
     private final EnrollmentTuitionOverrideRepository overrideRepository;
     private final EnrollmentDiscountRepository discountRepository;
     private final ClassDiscountRepository classDiscountRepository;
@@ -202,28 +201,73 @@ public class InvoiceService {
     // ----- generation -----
 
     /**
-     * Creates DRAFT invoices for every enrollment of the class active in the period. Enrollments outside the period
-     * are ignored (not counted); the others are skipped, and counted per reason, when the student is paused, already
-     * has an invoice for the same period (monthly/per-session: any overlapping period), still has package sessions
-     * left (prepaid classes) or has nothing to bill (per-session classes: no charged session and no unbilled
-     * adjustment). {@code skipped} is the sum of those reasons.
+     * Creates DRAFT invoices for the period, either for one class ({@code classId} set; 404 when not the caller's,
+     * 400 when it has no tuition policy) or for every open (ACTIVE/PAUSED) class of the teacher ({@code classId}
+     * null; classes without a policy at the period start are skipped and flagged {@code noPolicy}; 400 when the
+     * teacher has no open class). Ended/cancelled classes are only billed when chosen explicitly. Per class,
+     * enrollments outside the period are ignored (not counted); the others are skipped, and counted per reason, when
+     * the student is paused, already has an invoice for the same period (monthly/per-session: any overlapping
+     * period), still has package sessions left (prepaid classes) or has nothing to bill (per-session classes: no
+     * charged session and no unbilled adjustment). Totals add up all classes; {@code skipped} is the sum of reasons.
      */
     @Transactional
     public GenerateInvoicesResponse generate(Long teacherId, GenerateInvoicesRequest request) {
-        Classroom classroom = access.requireClass(teacherId, request.classId());
         if (request.periodEnd().isBefore(request.periodStart())) {
             throw ApiException.badRequest("Kỳ học phí không hợp lệ");
         }
-        ClassTuitionPolicy policy = termsService.policyAt(classroom.getId(), request.periodStart())
-                .orElseThrow(() -> ApiException.badRequest("Lớp chưa thiết lập học phí"));
         LocalDate start = request.periodStart();
         LocalDate end = request.periodEnd();
-        boolean prepaid = policy.getFeeModel() == FeeModel.PREPAID_PACKAGE;
         List<TuitionInvoice> created = new ArrayList<>();
-        int skippedExisting = 0;
-        int skippedPaused = 0;
-        int skippedNoCharge = 0;
-        int skippedPackageBalance = 0;
+        List<ClassGenerateResult> classes = new ArrayList<>();
+        GenerateTally total = new GenerateTally();
+        if (request.classId() != null) {
+            Classroom classroom = access.requireClass(teacherId, request.classId());
+            ClassTuitionPolicy policy = termsService.policyAt(classroom.getId(), start)
+                    .orElseThrow(() -> ApiException.badRequest("Lớp chưa thiết lập học phí"));
+            classes.add(generateForClass(classroom, policy, start, end, created, total));
+        } else {
+            List<Classroom> open = classroomRepository.findByTeacherIdAndDeletedAtIsNullOrderByCreatedAtDesc(teacherId)
+                    .stream()
+                    .filter(c -> c.getClassStatus() == ClassStatus.ACTIVE || c.getClassStatus() == ClassStatus.PAUSED)
+                    .toList();
+            if (open.isEmpty()) {
+                throw ApiException.badRequest("Bạn chưa có lớp đang mở");
+            }
+            for (Classroom classroom : open) {
+                Optional<ClassTuitionPolicy> policy = termsService.policyAt(classroom.getId(), start);
+                if (policy.isEmpty()) {
+                    classes.add(new ClassGenerateResult(classroom.getId(), classroom.getClassName(), 0, 0, true));
+                    continue;
+                }
+                classes.add(generateForClass(classroom, policy.get(), start, end, created, total));
+            }
+        }
+        return new GenerateInvoicesResponse(created.size(), total.skipped(), toResponses(created, false),
+                total.existing, total.paused, total.noCharge, total.packageBalance, classes);
+    }
+
+    /** Skip counters of one generation run, by reason (shared by every class of the run). */
+    private static final class GenerateTally {
+        private int existing;
+        private int paused;
+        private int noCharge;
+        private int packageBalance;
+
+        /** Sum of every skip reason. */
+        int skipped() {
+            return existing + paused + noCharge + packageBalance;
+        }
+    }
+
+    /**
+     * Generates drafts for the enrollments of one class (see {@link #generate}), appending them to {@code created}
+     * and adding skips to {@code total}; returns the per-class result.
+     */
+    private ClassGenerateResult generateForClass(Classroom classroom, ClassTuitionPolicy policy, LocalDate start,
+                                                 LocalDate end, List<TuitionInvoice> created, GenerateTally total) {
+        boolean prepaid = policy.getFeeModel() == FeeModel.PREPAID_PACKAGE;
+        int createdBefore = created.size();
+        int skippedBefore = total.skipped();
         for (ClassEnrollment enrollment : enrollmentRepository.findByClassIdAndDeletedAtIsNull(classroom.getId())) {
             boolean activeInPeriod = !enrollment.getEnrolledOn().isAfter(end)
                     && (enrollment.getLeftOn() == null || !enrollment.getLeftOn().isBefore(start));
@@ -231,29 +275,28 @@ public class InvoiceService {
                 continue;
             }
             if (enrollment.getEnrollmentStatus() == ClassEnrollment.Status.PAUSED) {
-                skippedPaused++;
+                total.paused++;
                 continue;
             }
             boolean billed = prepaid
                     ? invoiceRepository.existsForPeriod(enrollment.getId(), start, end)
                     : invoiceRepository.existsOverlapping(enrollment.getId(), start, end);
             if (billed) {
-                skippedExisting++;
+                total.existing++;
                 continue;
             }
             if (prepaid && !needsNewPackage(enrollment)) {
-                skippedPackageBalance++;
+                total.packageBalance++;
                 continue;
             }
             if (policy.getFeeModel() == FeeModel.PER_SESSION && nothingToBill(classroom, enrollment, policy, start, end)) {
-                skippedNoCharge++;
+                total.noCharge++;
                 continue;
             }
             created.add(createDraft(classroom, enrollment, policy, start, end));
         }
-        int skipped = skippedExisting + skippedPaused + skippedNoCharge + skippedPackageBalance;
-        return new GenerateInvoicesResponse(created.size(), skipped, toResponses(created, false), skippedExisting,
-                skippedPaused, skippedNoCharge, skippedPackageBalance);
+        return new ClassGenerateResult(classroom.getId(), classroom.getClassName(), created.size() - createdBefore,
+                total.skipped() - skippedBefore, false);
     }
 
     /** Per-session student with no charged session in the period and no unbilled session adjustment up to its end. */
@@ -568,26 +611,27 @@ public class InvoiceService {
         if (amount > remaining) {
             return new GatewayPaymentResult(null, null, "số tiền vượt số còn phải thu (" + money(remaining) + ")");
         }
-        SavedPayment saved = savePaymentWithReceipt(invoice, amount, paidAt, TuitionPayment.Method.PAYOS, reference, note);
+        TuitionPayment saved = savePaymentWithReceipt(invoice, amount, paidAt, TuitionPayment.Method.PAYOS, reference, note);
         paymentRepository.flush();
         long left = Math.max(0, invoice.getTotalAmount() - paidAmount(invoiceId));
         String studentName = studentRepository.findById(invoice.getStudentId()).map(Student::getDisplayName).orElse("");
         notificationService.notify(teacherId, "PAYOS_PAYMENT_RECEIVED", "Đã nhận " + money(amount) + " qua PayOS",
                 "Phiếu " + invoice.getInvoiceNumber() + " · " + studentName + " — đã tự ghi nhận, phiếu thu "
-                        + saved.receipt().getReceiptNumber(), "/app/tuition");
+                        + saved.getReceiptNumber(), "/app/tuition");
         tuitionNotifier.send(invoice, "PAYMENT_RECEIVED", "Đã nhận thanh toán phiếu " + invoice.getInvoiceNumber(),
                 "Số tiền " + money(amount) + " qua PayOS. Còn lại " + money(left) + ".");
-        auditLogService.record(null, teacherId, "PAYOS_PAYMENT_RECORDED", "tuition_payments", saved.payment().getId(),
+        auditLogService.record(null, teacherId, "PAYOS_PAYMENT_RECORDED", "tuition_payments", saved.getId(),
                 null, Map.of("invoiceNumber", invoice.getInvoiceNumber(), "amount", amount,
-                        "reference", Objects.toString(reference, ""), "receiptNumber", saved.receipt().getReceiptNumber()));
-        return new GatewayPaymentResult(saved.payment().getId(), saved.receipt().getReceiptNumber(), null);
+                        "reference", Objects.toString(reference, ""), "receiptNumber", saved.getReceiptNumber()));
+        return new GatewayPaymentResult(saved.getId(), saved.getReceiptNumber(), null);
     }
 
     /**
-     * Saves a payment with its numbered receipt, applies the early-payment discount and refreshes the invoice status
-     * (shared by manual and PayOS payments). The invoice must be open and the amount within the remaining amount.
+     * Saves a payment carrying its numbered receipt ("PT…", per teacher and year), applies the early-payment discount
+     * and refreshes the invoice status (shared by manual and PayOS payments). The invoice must be open and the amount
+     * within the remaining amount.
      */
-    private SavedPayment savePaymentWithReceipt(TuitionInvoice invoice, long amount, Instant paidAt,
+    private TuitionPayment savePaymentWithReceipt(TuitionInvoice invoice, long amount, Instant paidAt,
                                                 TuitionPayment.Method method, String reference, String note) {
         TuitionPayment payment = new TuitionPayment();
         payment.setTeacherId(invoice.getTeacherId());
@@ -598,19 +642,13 @@ public class InvoiceService {
         payment.setTransactionReference(reference);
         payment.setNote(note);
         payment.setRecordedByUserId(invoice.getTeacherId());
+        payment.setReceiptNumber(nextNumber(invoice.getTeacherId(), "RECEIPT", "PT", paidAt.atZone(properties.zoneId()).getYear()));
+        payment.setReceiptIssuedAt(Instant.now());
         paymentRepository.save(payment);
-
-        PaymentReceipt receipt = new PaymentReceipt();
-        receipt.setTeacherId(invoice.getTeacherId());
-        receipt.setPaymentId(payment.getId());
-        receipt.setReceiptNumber(nextNumber(invoice.getTeacherId(), "RECEIPT", "PT",
-                payment.getPaidAt().atZone(properties.zoneId()).getYear()));
-        receipt.setIssuedAt(Instant.now());
-        receiptRepository.save(receipt);
 
         applyEarlyDiscount(invoice, payment);
         refreshPaymentStatus(invoice);
-        return new SavedPayment(payment, receipt);
+        return payment;
     }
 
     // ----- PayOS: public payment link -----
@@ -891,10 +929,8 @@ public class InvoiceService {
                 lines = lineRepository.findByInvoiceIdOrderByDisplayOrder(i.getId()).stream()
                         .map(l -> new InvoiceLineResponse(l.getId(), l.getLineType(), l.getDescription(), l.getQuantity(),
                                 l.getUnitAmount(), l.getLineAmount())).toList();
-                Map<Long, String> receipts = receiptRepository.findByPaymentIdIn(invoicePayments.stream().map(TuitionPayment::getId).toList())
-                        .stream().collect(Collectors.toMap(PaymentReceipt::getPaymentId, PaymentReceipt::getReceiptNumber));
                 paymentResponses = invoicePayments.stream().map(p -> new PaymentResponse(p.getId(), p.getAmount(), p.getPaidAt(),
-                        p.getPaymentMethod(), p.getTransactionReference(), p.getNote(), receipts.get(p.getId()))).toList();
+                        p.getPaymentMethod(), p.getTransactionReference(), p.getNote(), p.getReceiptNumber())).toList();
                 teacherName = teacherProfileRepository.findById(i.getTeacherId()).map(TeacherProfile::getFullName).orElse(null);
                 if (remaining > 0 && i.getInvoiceStatus() != TuitionInvoice.Status.DRAFT) {
                     Long early = earlyPayable(i, remaining, today);
@@ -936,10 +972,6 @@ public class InvoiceService {
                 .queryParam("accountName", account.getAccountHolderName())
                 .buildAndExpand(account.getBankBin(), account.getAccountNumber())
                 .encode().toUriString();
-    }
-
-    /** A saved payment and its receipt. */
-    private record SavedPayment(TuitionPayment payment, PaymentReceipt receipt) {
     }
 
     /** Formats VND as "1.800.000 đ". */

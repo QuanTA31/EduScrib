@@ -19,7 +19,7 @@ import java.util.Set;
 @Getter
 @Setter
 @Entity
-@Table(schema = "assessment", name = "tests")
+@Table(schema = "learning", name = "tests")
 public class Test extends BaseEntity {
 
     public enum Status { DRAFT, PUBLISHED, CLOSED }
@@ -84,7 +84,7 @@ public class Test extends BaseEntity {
 
     /** All classes the test is given to (always contains {@link #classId} when set). */
     @ElementCollection
-    @CollectionTable(schema = "assessment", name = "test_class_assignments", joinColumns = @JoinColumn(name = "test_id"))
+    @CollectionTable(schema = "learning", name = "test_class_assignments", joinColumns = @JoinColumn(name = "test_id"))
     @Column(name = "class_id")
     private Set<Long> classIds = new LinkedHashSet<>();
 

@@ -33,7 +33,8 @@ public final class PortalDtos {
                                          ClassSession.Type sessionType, ClassSession.Status sessionStatus,
                                          Instant startsAt, Instant endsAt, String lessonTopic, String meetingUrl,
                                          SessionAttendance.Status myAttendance, boolean overlapsOtherClass,
-                                         String location, String attendanceNote, AbsenceRequest.Status absenceRequestStatus) {
+                                         String location, String attendanceNote, AbsenceRequest.Status absenceRequestStatus,
+                                         Instant rescheduledFrom) {
     }
 
     public record StudentOverviewResponse(String displayName, int classCount, long unpaidAmount, int unpaidInvoiceCount,
@@ -65,7 +66,7 @@ public final class PortalDtos {
     }
 
     public record StudentAttendanceRow(Long sessionId, Long classId, String className, Instant startsAt,
-                                       SessionAttendance.Status status, String note) {
+                                       SessionAttendance.Status status, String note, String teacherName) {
     }
 
     /** Own tuition totals across all teachers. */

@@ -63,7 +63,9 @@ export const useSessions = (from, to) =>
 export const useCreateSession = (classId) => useTeacherMutation((body) => send('post', `/classes/${classId}/sessions`, body), ALL)
 export const useUpdateSession = () => useTeacherMutation(({ id, ...body }) => send('put', `/sessions/${id}`, body), ALL)
 export const useCancelSession = () => useTeacherMutation(({ id, reason }) => send('post', `/sessions/${id}/cancel`, { reason }), ALL)
-export const useRestoreSession = () => useTeacherMutation((id) => send('post', `/sessions/${id}/restore`), ALL)
+export const useRescheduleSession = () =>
+  useTeacherMutation(({ id, ...body }) => send('post', `/sessions/${id}/reschedule`, body), ALL)
+export const useRestoreSession =() => useTeacherMutation((id) => send('post', `/sessions/${id}/restore`), ALL)
 export const useAttendance = (sessionId) =>
   useQuery({
     queryKey: ['teacher', 'attendance', sessionId],
@@ -106,7 +108,8 @@ export const useClaimInvite = () => useMutation({ mutationFn: (id) => send('post
 export const useRoster = (classId) =>
   useQuery({ queryKey: ['teacher', 'roster', classId], queryFn: () => get(`/classes/${classId}/roster`) })
 export const useEnroll = (classId) => useTeacherMutation((body) => send('post', `/classes/${classId}/enrollments`, body), ALL)
-export const useWithdraw = () => useTeacherMutation((enrollmentId) => send('post', `/enrollments/${enrollmentId}/withdraw`), ALL)
+export const useWithdraw = () =>
+  useTeacherMutation(({ enrollmentId, leftOn }) => send('post', `/enrollments/${enrollmentId}/withdraw`, { leftOn: leftOn || null }), ALL)
 export const usePauseEnrollment = () =>
   useTeacherMutation(({ id, paused }) => send('post', `/enrollments/${id}/pause`, null, { paused }), ALL)
 export const useJoinRequests = () => useQuery({ queryKey: ['teacher', 'join-requests'], queryFn: () => get('/join-requests') })
@@ -128,7 +131,9 @@ export const useInvoiceSummary = (params, enabled = true) =>
     placeholderData: (prev) => prev,
   })
 export const useInvoice = (id) => useQuery({ queryKey: ['teacher', 'invoice', id], queryFn: () => get(`/invoices/${id}`), enabled: !!id })
-export const useGenerateInvoices = () => useTeacherMutation((body) => send('post', '/invoices/generate', body), ALL)
+/** classId '' / null = every open (active or paused) class of the teacher. */
+export const useGenerateInvoices = () =>
+  useTeacherMutation(({ classId, ...body }) => send('post', '/invoices/generate', { ...body, classId: classId ? Number(classId) : null }), ALL)
 export const useUpdateDraft = () => useTeacherMutation(({ id, ...body }) => send('put', `/invoices/${id}`, body), ALL)
 export const useDeleteDraft = () => useTeacherMutation((id) => send('delete', `/invoices/${id}`), ALL)
 export const useIssueInvoice = () => useTeacherMutation((id) => send('post', `/invoices/${id}/issue`), ALL)

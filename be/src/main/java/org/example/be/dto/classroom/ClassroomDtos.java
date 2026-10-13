@@ -85,7 +85,11 @@ public final class ClassroomDtos {
                                       String defaultMeetingUrl, boolean listedPublicly, boolean showsFeePublicly,
                                       boolean acceptingJoinRequests, String joinCode, long studentCount,
                                       List<WeeklySlotResponse> weeklySlots, TuitionPolicyResponse tuitionPolicy,
-                                      String location) {
+                                      String location, List<ScheduleConflictResponse> scheduleConflicts) {
+    }
+
+    /** Another class of the same teacher whose upcoming sessions overlap this class's upcoming sessions (warning only). */
+    public record ScheduleConflictResponse(Long classId, String className, int sessionCount, Instant firstStartsAt) {
     }
 
     public record StatusRequest(@NotNull ClassStatus status) {
@@ -95,7 +99,14 @@ public final class ClassroomDtos {
                                   ClassSession.Status sessionStatus, Instant startsAt, Instant endsAt,
                                   String lessonTopic, String teacherNote, String meetingUrl,
                                   Long makeupForSessionId, String cancellationReason, int attendanceCount,
-                                  boolean hasConflict, String location) {
+                                  boolean hasConflict, String location, Instant rescheduledFrom) {
+    }
+
+    /** Moves one session to another date/time within the class time zone. */
+    public record RescheduleSessionRequest(
+            @NotNull(message = "Chọn ngày học") LocalDate date,
+            @NotNull(message = "Chọn giờ bắt đầu") LocalTime startTime,
+            @NotNull(message = "Chọn giờ kết thúc") LocalTime endTime) {
     }
 
     public record CreateSessionRequest(

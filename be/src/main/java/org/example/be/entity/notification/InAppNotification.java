@@ -12,7 +12,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "notification", name = "in_app_notifications")
+@Table(schema = "platform", name = "in_app_notifications")
 public class InAppNotification extends BaseEntity {
 
     @Column(name = "recipient_user_id", nullable = false)

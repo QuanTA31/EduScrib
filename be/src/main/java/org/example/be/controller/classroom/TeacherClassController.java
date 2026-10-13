@@ -10,6 +10,7 @@ import org.example.be.dto.classroom.ClassroomDtos.ClassSummaryResponse;
 import org.example.be.dto.classroom.ClassroomDtos.CreateSessionRequest;
 import org.example.be.dto.classroom.ClassroomDtos.JoinCodeResponse;
 import org.example.be.dto.classroom.ClassroomDtos.MarkAttendanceRequest;
+import org.example.be.dto.classroom.ClassroomDtos.RescheduleSessionRequest;
 import org.example.be.dto.classroom.ClassroomDtos.ScheduleUpdateRequest;
 import org.example.be.dto.classroom.ClassroomDtos.SessionResponse;
 import org.example.be.dto.classroom.ClassroomDtos.SessionWriteResponse;
@@ -140,6 +141,16 @@ public class TeacherClassController {
     @PostMapping("/sessions/{sessionId}/cancel")
     public SessionResponse cancelSession(@PathVariable Long sessionId, @Valid @RequestBody CancelSessionRequest request) {
         return sessionService.cancelSession(teacherId(), sessionId, request.reason());
+    }
+
+    /**
+     * POST /api/v1/teacher/sessions/{sessionId}/reschedule — teacher only; moves a scheduled session without attendance
+     * to another time and returns overlapping sessions as warnings; 404 if the session belongs to another teacher.
+     */
+    @PostMapping("/sessions/{sessionId}/reschedule")
+    public SessionWriteResponse rescheduleSession(@PathVariable Long sessionId,
+                                                  @Valid @RequestBody RescheduleSessionRequest request) {
+        return sessionService.rescheduleSession(teacherId(), sessionId, request);
     }
 
     /**

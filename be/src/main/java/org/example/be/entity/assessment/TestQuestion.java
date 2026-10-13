@@ -12,7 +12,7 @@ import java.math.BigDecimal;
 @Getter
 @Setter
 @Entity
-@Table(schema = "assessment", name = "test_questions")
+@Table(schema = "learning", name = "test_questions")
 public class TestQuestion extends BaseEntity {
 
     @Column(name = "test_id", nullable = false)

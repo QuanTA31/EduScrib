@@ -14,8 +14,15 @@ public interface ClassSessionRepository extends JpaRepository<ClassSession, Long
     /** Session by id scoped to the owning teacher (tenant check). */
     Optional<ClassSession> findByIdAndTeacherIdAndDeletedAtIsNull(Long id, Long teacherId);
 
-    /** Whether a session was already generated for this weekly slot at this start time. */
-    boolean existsByWeeklyScheduleIdAndStartsAt(Long weeklyScheduleId, Instant startsAt);
+    /**
+     * Whether a session was already generated for this weekly slot occurrence (identified by the original start, so a
+     * moved session still counts); deleted/cancelled sessions count too.
+     */
+    @Query("""
+            select count(s) > 0 from ClassSession s
+            where s.weeklyScheduleId = :slotId and coalesce(s.rescheduledFrom, s.startsAt) = :startsAt
+            """)
+    boolean existsOccurrence(Long slotId, Instant startsAt);
 
     /** Teacher's sessions overlapping the [from, to) range, ordered by start. */
     @Query("""

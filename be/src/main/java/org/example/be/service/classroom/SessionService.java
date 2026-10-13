@@ -6,6 +6,7 @@ import org.example.be.dto.classroom.ClassroomDtos.AttendanceItem;
 import org.example.be.dto.classroom.ClassroomDtos.AttendanceRowResponse;
 import org.example.be.dto.classroom.ClassroomDtos.CreateSessionRequest;
 import org.example.be.dto.classroom.ClassroomDtos.MarkAttendanceRequest;
+import org.example.be.dto.classroom.ClassroomDtos.RescheduleSessionRequest;
 import org.example.be.dto.classroom.ClassroomDtos.SessionResponse;
 import org.example.be.dto.classroom.ClassroomDtos.SessionWriteResponse;
 import org.example.be.dto.classroom.ClassroomDtos.UpdateSessionRequest;
@@ -109,6 +110,42 @@ public class SessionService {
         sessionRepository.save(session);
         List<SessionResponse> conflicts = toResponses(sessionRepository.findOverlapping(
                 teacherId, session.getStartsAt(), session.getEndsAt(), session.getId()));
+        return new SessionWriteResponse(toResponses(List.of(session)).getFirst(), conflicts);
+    }
+
+    /**
+     * Moves a scheduled session without attendance to another date/time and returns overlapping sessions as warnings.
+     * A weekly-slot session remembers its original start in {@code rescheduledFrom} so the generator never recreates it;
+     * moving it back to the original time clears the marker.
+     */
+    @Transactional
+    public SessionWriteResponse rescheduleSession(Long teacherId, Long sessionId, RescheduleSessionRequest request) {
+        ClassSession session = access.requireSession(teacherId, sessionId);
+        if (session.getSessionStatus() == ClassSession.Status.CANCELLED) {
+            throw ApiException.badRequest("Khôi phục buổi trước khi dời");
+        }
+        if (session.getSessionStatus() != ClassSession.Status.SCHEDULED) {
+            throw ApiException.badRequest("Chỉ dời được buổi chưa diễn ra hoặc chưa huỷ");
+        }
+        if (attendanceRepository.existsBySessionId(sessionId)) {
+            throw ApiException.badRequest("Buổi học đã điểm danh, không thể dời giờ");
+        }
+        Classroom classroom = access.requireClass(teacherId, session.getClassId());
+        if (classroom.getClassStatus() == ClassStatus.CANCELLED) {
+            throw ApiException.badRequest("Lớp đã huỷ, không thể dời buổi học");
+        }
+        if (!request.endTime().isAfter(request.startTime())) {
+            throw ApiException.badRequest("Giờ kết thúc phải sau giờ bắt đầu");
+        }
+        ZoneId zone = ZoneId.of(classroom.getTimezone());
+        Instant newStart = request.date().atTime(request.startTime()).atZone(zone).toInstant();
+        Instant newEnd = request.date().atTime(request.endTime()).atZone(zone).toInstant();
+        Instant original = session.getRescheduledFrom() != null ? session.getRescheduledFrom() : session.getStartsAt();
+        session.setRescheduledFrom(newStart.equals(original) ? null : original);
+        session.setStartsAt(newStart);
+        session.setEndsAt(newEnd);
+        sessionRepository.saveAndFlush(session);
+        List<SessionResponse> conflicts = toResponses(sessionRepository.findOverlapping(teacherId, newStart, newEnd, sessionId));
         return new SessionWriteResponse(toResponses(List.of(session)).getFirst(), conflicts);
     }
 
@@ -245,7 +282,7 @@ public class SessionService {
                     s.getSessionStatus(), s.getStartsAt(), s.getEndsAt(), s.getLessonTopic(), s.getTeacherNote(),
                     s.getMeetingUrl(), s.getMakeupForSessionId(), s.getCancellationReason(),
                     attendanceCounts.getOrDefault(s.getId(), 0L).intValue(), conflicting.contains(s.getId()),
-                    s.getLocation() != null ? s.getLocation() : c.getLocation()));
+                    s.getLocation() != null ? s.getLocation() : c.getLocation(), s.getRescheduledFrom()));
         }
         return result;
     }

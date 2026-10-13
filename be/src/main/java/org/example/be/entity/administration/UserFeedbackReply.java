@@ -10,7 +10,7 @@ import org.example.be.entity.BaseEntity;
 @Getter
 @Setter
 @Entity
-@Table(schema = "administration", name = "user_feedback_replies")
+@Table(schema = "platform", name = "user_feedback_replies")
 public class UserFeedbackReply extends BaseEntity {
 
     @Column(name = "feedback_id", nullable = false)

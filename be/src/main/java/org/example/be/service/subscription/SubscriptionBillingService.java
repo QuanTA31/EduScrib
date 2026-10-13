@@ -620,7 +620,7 @@ public class SubscriptionBillingService {
      * profile row first (until commit) so two concurrent requests cannot both pass the count.
      */
     private void ensureNoPendingRequest(Long teacherId) {
-        jdbc.sql("select user_id from profile.teacher_profiles where user_id = ? for update").param(teacherId)
+        jdbc.sql("select user_id from identity.teacher_profiles where user_id = ? for update").param(teacherId)
                 .query(Long.class).optional();
         boolean hasPending = jdbc.sql("""
                         select count(*) from subscription.subscription_payments p
@@ -768,7 +768,7 @@ public class SubscriptionBillingService {
                 from subscription.subscription_payments p
                 join subscription.teacher_subscriptions s on s.id = p.subscription_id
                 left join subscription.subscription_plans pl on pl.id = p.requested_plan_id
-                join profile.teacher_profiles tp on tp.user_id = s.teacher_id
+                join identity.teacher_profiles tp on tp.user_id = s.teacher_id
                 join identity.users u on u.id = s.teacher_id
                 """ + where + " order by p.created_at desc limit 200");
         if (params != null && params.length > 0) {

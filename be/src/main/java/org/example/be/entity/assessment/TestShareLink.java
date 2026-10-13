@@ -15,7 +15,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "assessment", name = "test_share_links")
+@Table(schema = "learning", name = "test_share_links")
 public class TestShareLink extends BaseEntity {
 
     @Column(name = "test_id", nullable = false)

@@ -7,8 +7,9 @@ import { Card } from '../../components/ui/Card.jsx'
 import { Input } from '../../components/ui/Field.jsx'
 import { EmptyState, QueryState } from '../../components/ui/Feedback.jsx'
 import { Reveal } from '../../components/ui/Reveal.jsx'
-import { useStudentMaterials } from '../../features/student/api.js'
+import { useStudentClasses, useStudentMaterials } from '../../features/student/api.js'
 import PortalFilter from '../../features/student/components/PortalFilter.jsx'
+import NoClassState from '../../features/student/components/NoClassState.jsx'
 import { matchPortalFilter, usePortalClasses } from '../../features/student/portalFilter.js'
 import { downloadFile } from '../../lib/download.js'
 import { date, fileSize } from '../../lib/format.js'
@@ -18,6 +19,7 @@ export default function StudentMaterialsPage() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const classes = usePortalClasses()
+  const noClass = useStudentClasses().data?.length === 0
   const open = (m) =>
     downloadFile(`/student/materials/${m.id}/file`, {
       open: m.contentType === 'application/pdf' || m.contentType?.startsWith('image/'),
@@ -51,6 +53,7 @@ export default function StudentMaterialsPage() {
               const rows = list.filter(
                 (m) => m.title.toLowerCase().includes(query.trim().toLowerCase()) && matchPortalFilter(m, filter, classes),
               )
+              if (list.length === 0 && noClass) return <NoClassState />
               return rows.length === 0 ? (
                 <EmptyState icon={Library} title="Chưa có tài liệu" description="Khi thầy cô chia sẻ tài liệu, bạn sẽ thấy ở đây." />
               ) : (

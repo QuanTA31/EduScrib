@@ -14,7 +14,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "administration", name = "user_feedback")
+@Table(schema = "platform", name = "user_feedback")
 public class UserFeedback extends BaseEntity {
 
     public enum Type { BUG_REPORT, FEATURE_REQUEST, QUESTION }

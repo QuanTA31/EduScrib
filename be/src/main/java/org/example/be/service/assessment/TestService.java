@@ -428,7 +428,6 @@ public class TestService {
             }
             BigDecimal total = answerRepository.findByAttemptId(attempt.getId()).stream().map(TestAttemptAnswer::getAwardedPoints)
                     .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
-            attempt.setAutomaticScore(total);
             attempt.setTotalScore(total);
             attempt.setAttemptStatus(TestAttempt.Status.GRADED);
             graded++;
@@ -447,7 +446,7 @@ public class TestService {
 
     /** The single selected choice of an answer, or null when blank. */
     private static Long selected(TestAttemptAnswer answer) {
-        return answer.getChoiceIds().isEmpty() ? null : answer.getChoiceIds().iterator().next();
+        return answer.getSelectedChoiceId();
     }
 
     /** Links a typed-name attempt to a student of this teacher (or unlinks with null). */
@@ -559,12 +558,12 @@ public class TestService {
         requireTest(teacherId, testId);
         return jdbc.sql("""
                 select gi.id, gi.class_id, c.class_name, gi.component_id, gc.component_name, gi.item_name,
-                       (select max(a.created_at) from administration.audit_logs a
+                       (select max(a.created_at) from platform.audit_logs a
                         where a.entity_table = 'tests' and a.entity_id = gi.source_test_id
                           and a.action_name = 'TEST_EXPORTED_TO_GRADEBOOK' and a.teacher_id = ?
                           and (a.new_values ->> 'gradeItemId')::bigint = gi.id) as exported_at
-                from grading.grade_items gi
-                join grading.grade_components gc on gc.id = gi.component_id and gc.deleted_at is null
+                from learning.grade_items gi
+                join learning.grade_components gc on gc.id = gi.component_id and gc.deleted_at is null
                 join classroom.classes c on c.id = gi.class_id and c.teacher_id = ?
                 where gi.source_test_id = ? and gi.deleted_at is null
                 order by c.class_name, gi.id desc
@@ -633,10 +632,10 @@ public class TestService {
             for (int i = 0; i < own.size(); i++) {
                 QuestionChoice c = own.get(i);
                 choiceStats.add(new ChoiceStat(c.getId(), String.valueOf((char) ('A' + i)), c.getChoiceContent(), c.isCorrect(),
-                        answers.stream().filter(a -> a.getChoiceIds().contains(c.getId())).count()));
+                        answers.stream().filter(a -> c.getId().equals(a.getSelectedChoiceId())).count()));
             }
             questionStats.add(new QuestionStat(number++, q.getId(), q.getQuestionContent(), tq.getPoints(),
-                    answers.stream().filter(a -> !a.getChoiceIds().isEmpty()).count(),
+                    answers.stream().filter(a -> a.getSelectedChoiceId() != null).count(),
                     answers.stream().filter(a -> Boolean.TRUE.equals(a.getCorrect())).count(),
                     points.isEmpty() ? null : points.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
                             .divide(BigDecimal.valueOf(points.size()), 2, RoundingMode.HALF_UP), choiceStats));
@@ -672,10 +671,10 @@ public class TestService {
                                count(*) filter (where a.submitted_at >= ? and a.submitted_at < ?) as last_month,
                                round(avg(case when a.attempt_status = 'GRADED' and m.max_score > 0
                                               then least(10, a.total_score * 10 / m.max_score) end), 2) as average
-                        from assessment.test_attempts a
-                        join assessment.tests t on t.id = a.test_id and t.teacher_id = ? and t.deleted_at is null
-                        left join (select tq.test_id, sum(tq.points) as max_score from assessment.test_questions tq
-                                   join assessment.tests tt on tt.id = tq.test_id and tt.teacher_id = ?
+                        from learning.test_attempts a
+                        join learning.tests t on t.id = a.test_id and t.teacher_id = ? and t.deleted_at is null
+                        left join (select tq.test_id, sum(tq.points) as max_score from learning.test_questions tq
+                                   join learning.tests tt on tt.id = tq.test_id and tt.teacher_id = ?
                                    group by tq.test_id) m
                                on m.test_id = a.test_id
                         where a.attempt_status <> 'IN_PROGRESS'
@@ -684,9 +683,9 @@ public class TestService {
                 .query().singleRow();
         Map<String, Object> bank = jdbc.sql("""
                         select count(*) as total,
-                               count(*) filter (where not exists (select 1 from assessment.question_choices c
+                               count(*) filter (where not exists (select 1 from learning.question_choices c
                                                                   where c.question_id = q.id and c.is_correct)) as missing
-                        from assessment.questions q where q.teacher_id = ? and q.deleted_at is null
+                        from learning.questions q where q.teacher_id = ? and q.deleted_at is null
                         """).param(teacherId).query().singleRow();
         return new TestsOverviewResponse(tests.size(), tests.stream().filter(t -> t.isOpenAt(now)).count(),
                 tests.stream().filter(t -> t.getTestStatus() == Test.Status.CLOSED).count(),

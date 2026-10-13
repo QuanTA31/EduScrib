@@ -126,7 +126,7 @@ class PayosPaymentTest extends IntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain("tc-api-key-5678").doesNotContain(KEY_A).doesNotContain("tc-client-1234");
         flush();
-        String stored = jdbc.sql("select client_id_encrypted || api_key_encrypted || checksum_key_encrypted from payment.teacher_payos_accounts where teacher_id = ?")
+        String stored = jdbc.sql("select client_id_encrypted || api_key_encrypted || checksum_key_encrypted from finance.teacher_payos_accounts where teacher_id = ?")
                 .param(teacherA).query(String.class).single();
         assertThat(stored).doesNotContain("tc-client-1234").doesNotContain("tc-api-key-5678").doesNotContain(KEY_A);
         ArgumentCaptor<Credentials> credentials = ArgumentCaptor.forClass(Credentials.class);
@@ -216,7 +216,7 @@ class PayosPaymentTest extends IntegrationTest {
                 .andExpect(jsonPath("$.detail").value(containsString("Không tạo được link PayOS")));
         verify(gateway, times(1)).createPaymentLink(any(), any());
         flush();
-        assertThat(count("select count(*) from payment.payos_checkouts where invoice_id = ?", invoice.id())).isZero();
+        assertThat(count("select count(*) from finance.payos_checkouts where invoice_id = ?", invoice.id())).isZero();
     }
 
     /** The teacher gets a stable public payment URL; the public invoice hides internal ids and can start a checkout. */
@@ -279,20 +279,20 @@ class PayosPaymentTest extends IntegrationTest {
         flush();
         assertThat(invoiceStatus()).isEqualTo("PAID");
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS' and voided_at is null and transaction_reference = 'TF230204212323'", invoice.id())).isEqualTo(1);
-        assertThat(count("select count(*) from finance.payment_receipts r join finance.tuition_payments p on p.id = r.payment_id where p.invoice_id = ?", invoice.id())).isEqualTo(1);
+        assertThat(count("select count(*) from finance.tuition_payments p where p.invoice_id = ? and p.receipt_number is not null", invoice.id())).isEqualTo(1);
         assertThat(checkoutText(orderCode, "checkout_status")).isEqualTo("PAID");
         assertThat(checkoutLong(orderCode, "webhook_amount_total")).isEqualTo(remaining);
         assertThat(checkoutLong(orderCode, "amount_received")).isEqualTo(remaining);
-        assertThat(jdbc.sql("select outcome || ':' || applied_amount from payment.payos_transactions t join payment.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?")
+        assertThat(jdbc.sql("select outcome || ':' || applied_amount from finance.payos_transactions t join finance.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?")
                 .param(orderCode).query(String.class).single()).isEqualTo("APPLIED:" + remaining);
-        assertThat(count("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = 'PAYOS_PAYMENT_RECEIVED'", teacherA)).isEqualTo(1);
-        assertThat(count("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = 'PAYMENT_RECEIVED'", studentUserId)).isEqualTo(1);
-        assertThat(count("select count(*) from administration.audit_logs where teacher_id = ? and action_name = 'PAYOS_PAYMENT_RECORDED'", teacherA)).isEqualTo(1);
+        assertThat(count("select count(*) from platform.in_app_notifications where recipient_user_id = ? and notification_type = 'PAYOS_PAYMENT_RECEIVED'", teacherA)).isEqualTo(1);
+        assertThat(count("select count(*) from platform.in_app_notifications where recipient_user_id = ? and notification_type = 'PAYMENT_RECEIVED'", studentUserId)).isEqualTo(1);
+        assertThat(count("select count(*) from platform.audit_logs where teacher_id = ? and action_name = 'PAYOS_PAYMENT_RECORDED'", teacherA)).isEqualTo(1);
 
         postWebhook(webhookToken, body).andExpect(status().isOk());
         flush();
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS'", invoice.id())).isEqualTo(1);
-        assertThat(count("select count(*) from payment.payos_transactions t join payment.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?", orderCode)).isEqualTo(1);
+        assertThat(count("select count(*) from finance.payos_transactions t join finance.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?", orderCode)).isEqualTo(1);
     }
 
     /** Changing the amount after signing is rejected with 400 and records nothing. */
@@ -343,7 +343,7 @@ class PayosPaymentTest extends IntegrationTest {
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS'", invoice.id())).isEqualTo(2);
         assertThat(count("select coalesce(sum(amount), 0) from finance.tuition_payments where invoice_id = ? and voided_at is null", invoice.id())).isEqualTo(remaining);
         assertThat(checkoutLong(orderCode, "webhook_amount_total")).isEqualTo(remaining);
-        assertThat(count("select coalesce(sum(applied_amount), 0) from payment.payos_transactions t join payment.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?", orderCode)).isEqualTo(remaining);
+        assertThat(count("select coalesce(sum(applied_amount), 0) from finance.payos_transactions t join finance.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?", orderCode)).isEqualTo(remaining);
     }
 
     /** Reconciliation of an already-webhooked partial amount counts nothing; only the later difference is recorded. */
@@ -359,7 +359,7 @@ class PayosPaymentTest extends IntegrationTest {
         when(gateway.getPaymentLink(any(), eq(orderCode))).thenReturn(new LinkInfo("UNDERPAID", remaining, part));
         mockMvc.perform(get("/api/v1/public/payos/checkouts/{ref}", ref)).andExpect(status().isOk());
         flush();
-        assertThat(jdbc.sql("select outcome from payment.payos_transactions where reference = ?").param("SYNC:" + part)
+        assertThat(jdbc.sql("select outcome from finance.payos_transactions where reference = ?").param("SYNC:" + part)
                 .query(String.class).single()).isEqualTo("ALREADY_COUNTED");
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS'", invoice.id())).isEqualTo(1);
 
@@ -370,7 +370,7 @@ class PayosPaymentTest extends IntegrationTest {
         flush();
         assertThat(invoiceStatus()).isEqualTo("PAID");
         assertThat(count("select coalesce(sum(amount), 0) from finance.tuition_payments where invoice_id = ? and voided_at is null", invoice.id())).isEqualTo(remaining);
-        assertThat(count("select applied_amount from payment.payos_transactions where reference = ?", "SYNC:" + remaining)).isEqualTo(remaining - part);
+        assertThat(count("select applied_amount from finance.payos_transactions where reference = ?", "SYNC:" + remaining)).isEqualTo(remaining - part);
     }
 
     /** Money already recorded through the status page is not recorded again by a webhook for the same transfer. */
@@ -384,13 +384,13 @@ class PayosPaymentTest extends IntegrationTest {
                 .andExpect(jsonPath("$.status").value("PAID"));
         flush();
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS'", invoice.id())).isEqualTo(1);
-        assertThat(jdbc.sql("select outcome from payment.payos_transactions where reference = ?").param("SYNC:" + remaining)
+        assertThat(jdbc.sql("select outcome from finance.payos_transactions where reference = ?").param("SYNC:" + remaining)
                 .query(String.class).single()).isEqualTo("APPLIED");
 
         postWebhook(webhookToken, webhook(orderCode, remaining, "ANY-REF", "00", KEY_A)).andExpect(status().isOk());
         flush();
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS'", invoice.id())).isEqualTo(1);
-        assertThat(jdbc.sql("select outcome || ':' || applied_amount from payment.payos_transactions where reference = 'ANY-REF'")
+        assertThat(jdbc.sql("select outcome || ':' || applied_amount from finance.payos_transactions where reference = 'ANY-REF'")
                 .query(String.class).single()).isEqualTo("ALREADY_COUNTED:0");
     }
 
@@ -407,7 +407,7 @@ class PayosPaymentTest extends IntegrationTest {
                 .andExpect(jsonPath("$.status").value("PAID"));
         flush();
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS'", invoice.id())).isEqualTo(1);
-        assertThat(count("select coalesce(sum(applied_amount), 0) from payment.payos_transactions t join payment.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?", orderCode)).isEqualTo(remaining);
+        assertThat(count("select coalesce(sum(applied_amount), 0) from finance.payos_transactions t join finance.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?", orderCode)).isEqualTo(remaining);
     }
 
     /** Money arriving for an invoice the teacher already settled by hand is flagged for review, not recorded. */
@@ -423,9 +423,9 @@ class PayosPaymentTest extends IntegrationTest {
         flush();
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS'", invoice.id())).isZero();
         assertThat(checkoutText(orderCode, "checkout_status")).isEqualTo("NEEDS_REVIEW");
-        assertThat(jdbc.sql("select outcome from payment.payos_transactions where reference = 'LATE'").query(String.class).single())
+        assertThat(jdbc.sql("select outcome from finance.payos_transactions where reference = 'LATE'").query(String.class).single())
                 .isEqualTo("NEEDS_REVIEW");
-        assertThat(count("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = 'PAYOS_PAYMENT_REVIEW'", teacherA)).isEqualTo(1);
+        assertThat(count("select count(*) from platform.in_app_notifications where recipient_user_id = ? and notification_type = 'PAYOS_PAYMENT_REVIEW'", teacherA)).isEqualTo(1);
         mockMvc.perform(get("/api/v1/teacher/payos").header("Authorization", tokenA))
                 .andExpect(jsonPath("$.issues.length()").value(1));
     }
@@ -439,7 +439,7 @@ class PayosPaymentTest extends IntegrationTest {
         postWebhook(webhookToken, webhook(orderCode, remaining, "F2", null, KEY_A)).andExpect(status().isOk());
         flush();
         assertThat(count("select count(*) from finance.tuition_payments where invoice_id = ? and payment_method = 'PAYOS'", invoice.id())).isZero();
-        assertThat(count("select count(*) from payment.payos_transactions t join payment.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?", orderCode)).isZero();
+        assertThat(count("select count(*) from finance.payos_transactions t join finance.payos_checkouts c on c.id = t.checkout_id where c.order_code = ?", orderCode)).isZero();
     }
 
     /** PayOS's confirm-webhook test payload (unknown order) gets 200; an unknown teacher token gets 404. */
@@ -501,7 +501,7 @@ class PayosPaymentTest extends IntegrationTest {
         assertThat(jdbc.sql("select payment_status || ':' || payment_method || ':' || coalesce(reviewed_by_user_id::text, 'none') from subscription.subscription_payments where id = ?")
                 .param(request.id()).query(String.class).single()).isEqualTo("CONFIRMED:PAYMENT_GATEWAY:none");
         assertThat(subscriptionService.teacherPlan(teacherA).planCode()).isEqualTo("STUDIO");
-        assertThat(count("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = 'SUBSCRIPTION_ACTIVATED'", teacherA)).isEqualTo(1);
+        assertThat(count("select count(*) from platform.in_app_notifications where recipient_user_id = ? and notification_type = 'SUBSCRIPTION_ACTIVATED'", teacherA)).isEqualTo(1);
         Instant end = periodEnd();
 
         postSystem(body).andExpect(status().isOk());
@@ -603,7 +603,7 @@ class PayosPaymentTest extends IntegrationTest {
         connect(tokenA, KEY_A);
         String ref = studentCheckout().path("ref").asString();
         long orderCode = orderCodeOf(ref);
-        jdbc.sql("update payment.payos_checkouts set checkout_status = 'CANCELLED' where order_code = ?").param(orderCode).update();
+        jdbc.sql("update finance.payos_checkouts set checkout_status = 'CANCELLED' where order_code = ?").param(orderCode).update();
         entityManager.clear();
         when(gateway.getPaymentLink(any(), eq(orderCode))).thenReturn(new LinkInfo("PAID", remaining, remaining));
         mockMvc.perform(get("/api/v1/public/payos/checkouts/{ref}", ref)).andExpect(status().isOk())
@@ -666,7 +666,7 @@ class PayosPaymentTest extends IntegrationTest {
     /** Order code of the checkout with the given public ref. */
     private long orderCodeOf(String ref) {
         flush();
-        return jdbc.sql("select order_code from payment.payos_checkouts where public_token = ?").param(ref).query(Long.class).single();
+        return jdbc.sql("select order_code from finance.payos_checkouts where public_token = ?").param(ref).query(Long.class).single();
     }
 
     /** Sets up the plan price and a pending STUDIO monthly request of the teacher. */
@@ -751,13 +751,13 @@ class PayosPaymentTest extends IntegrationTest {
     /** A text column of a checkout. */
     private String checkoutText(long orderCode, String column) {
         flush();
-        return jdbc.sql("select " + column + " from payment.payos_checkouts where order_code = ?").param(orderCode).query(String.class).single();
+        return jdbc.sql("select " + column + " from finance.payos_checkouts where order_code = ?").param(orderCode).query(String.class).single();
     }
 
     /** A numeric column of a checkout. */
     private long checkoutLong(long orderCode, String column) {
         flush();
-        return jdbc.sql("select " + column + " from payment.payos_checkouts where order_code = ?").param(orderCode).query(Long.class).single();
+        return jdbc.sql("select " + column + " from finance.payos_checkouts where order_code = ?").param(orderCode).query(Long.class).single();
     }
 
     /** payment_status of a subscription payment. */

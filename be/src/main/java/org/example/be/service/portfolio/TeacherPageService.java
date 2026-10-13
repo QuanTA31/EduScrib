@@ -97,7 +97,7 @@ public class TeacherPageService {
     @Transactional(readOnly = true)
     public StoredFile publicImage(String slug, StoredFile.Purpose purpose) {
         requireImagePurpose(purpose);
-        Long teacherId = jdbc.sql("select teacher_id from public_site.public_teacher_profiles_view where public_slug = ?")
+        Long teacherId = jdbc.sql("select teacher_id from identity.public_teacher_profiles_view where public_slug = ?")
                 .param(slug).query(Long.class).optional().orElse(null);
         return teacherId == null ? null : teacherImage(teacherId, purpose);
     }

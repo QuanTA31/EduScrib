@@ -10,10 +10,16 @@ import StatCard from '../../components/ui/StatCard.jsx'
 import InvoiceDocument from '../../components/ui/InvoiceDocument.jsx'
 import { EmptyState, QueryState } from '../../components/ui/Feedback.jsx'
 import { Reveal, RevealGroup, RevealItem } from '../../components/ui/Reveal.jsx'
-import { useInvoicePayosCheckout, useStudentInvoices, useStudentPackages, useStudentTuitionSummary } from '../../features/student/api.js'
+import NoClassState from '../../features/student/components/NoClassState.jsx'
+import {
+  useInvoicePayosCheckout,
+  useStudentClasses,
+  useStudentInvoices,   useStudentPackages,
+  useStudentTuitionSummary,
+} from '../../features/student/api.js'
 import { errorMessage } from '../../lib/api.js'
 import { invoiceBadge } from '../../lib/labels.js'
-import { date, dateTime, money } from '../../lib/format.js'
+import { date, dateTime, money, periodLabel } from '../../lib/format.js'
 import { downloadFile } from '../../lib/download.js'
 
 const pdf = (url, params) => downloadFile(url, { open: true, params }).catch((e) => toast.error(e.message))
@@ -113,6 +119,7 @@ function TuitionSummary() {
 export default function StudentTuitionPage() {
   const invoices = useStudentInvoices()
   const [selected, setSelected] = useState(null)
+  const noClass = useStudentClasses().data?.length === 0
   return (
     <>
       <PageHeader
@@ -128,9 +135,13 @@ export default function StudentTuitionPage() {
           const unpaid = list.filter((i) => i.remainingAmount > 0 && i.status !== 'DRAFT')
           const history = list.filter((i) => !unpaid.includes(i))
           return list.length === 0 ? (
-            <Card>
-              <EmptyState icon={CreditCard} title="Chưa có phiếu học phí" description="Khi thầy cô phát hành phiếu, phiếu sẽ hiện ở đây." />
-            </Card>
+            noClass ? (
+              <NoClassState framed />
+            ) : (
+              <Card>
+                <EmptyState icon={CreditCard} title="Chưa có phiếu học phí" description="Khi thầy cô phát hành phiếu, phiếu sẽ hiện ở đây." />
+              </Card>
+            )
           ) : (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
               <div className="flex flex-col gap-4">
@@ -154,9 +165,7 @@ export default function StudentTuitionPage() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-xs font-bold tracking-[0.08em] text-white/70 uppercase">Phiếu học phí</p>
-                          <p className="mt-1 text-lg font-extrabold">
-                            Kỳ {date(i.periodStart)} – {date(i.periodEnd)}
-                          </p>
+                          <p className="mt-1 text-lg font-extrabold">Kỳ {periodLabel(i.periodStart, i.periodEnd)}</p>
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-3">
                           <span
@@ -236,8 +245,8 @@ export default function StudentTuitionPage() {
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-bold text-ink">{i.className}</span>
-                                <span className="block truncate text-xs text-ink-muted">
-                                  Kỳ {date(i.periodStart)} – {date(i.periodEnd)}
+                                <span className="block text-xs break-words text-ink-muted">
+                                  Kỳ {periodLabel(i.periodStart, i.periodEnd)}
                                 </span>
                               </span>
                               <span className="flex shrink-0 flex-col items-end gap-1">

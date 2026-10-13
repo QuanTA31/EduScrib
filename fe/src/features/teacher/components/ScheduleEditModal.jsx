@@ -7,6 +7,7 @@ import Button from '../../../components/ui/Button.jsx'
 import { Field, Input, Select } from '../../../components/ui/Field.jsx'
 import { useUpdateSchedule } from '../api.js'
 import { errorMessage } from '../../../lib/api.js'
+import { conflictMessage } from '../scheduleConflicts.js'
 import { DAY_LABELS, isoDate, shortTime } from '../../../lib/format.js'
 
 /** Replace the weekly timetable from a date; past and already-marked sessions are kept. */
@@ -30,8 +31,12 @@ export default function ScheduleEditModal({ open, onClose, classroom }) {
     update.mutate(
       { effectiveFrom: v.effectiveFrom, slots: v.slots.map((s) => ({ ...s, dayOfWeek: Number(s.dayOfWeek) })) },
       {
-        onSuccess: () => {
-          toast.success('Đã cập nhật lịch học')
+        onSuccess: (saved) => {
+          if (saved?.scheduleConflicts?.length) {
+            toast.warning(`Đã cập nhật lịch học. ${conflictMessage(saved.scheduleConflicts)}`, { duration: 8000 })
+          } else {
+            toast.success('Đã cập nhật lịch học')
+          }
           onClose()
         },
         onError: (error) => toast.error(errorMessage(error)),
@@ -43,7 +48,7 @@ export default function ScheduleEditModal({ open, onClose, classroom }) {
       open={open}
       onClose={onClose}
       title="Sửa lịch học hằng tuần"
-      subtitle="Các buổi đã qua hoặc đã điểm danh được giữ nguyên; buổi tương lai được sắp xếp lại theo lịch mới."
+      subtitle="Các buổi đã qua hoặc đã điểm danh được giữ nguyên; buổi tương lai (kể cả buổi đã dời giờ) được sắp xếp lại theo lịch mới."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>

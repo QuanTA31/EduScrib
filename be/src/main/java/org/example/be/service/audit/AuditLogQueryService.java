@@ -19,7 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Read side of administration.audit_logs. Teachers only see rows of their own tenant (teacher_id); the admin only
+ * Read side of platform.audit_logs. Teachers only see rows of their own tenant (teacher_id); the admin only
  * sees its own actions and system jobs (no tenant), never teachers' business changes.
  */
 @Service
@@ -76,11 +76,11 @@ public class AuditLogQueryService {
         int pageNumber = Math.max(0, page);
         String actionName = StringUtils.hasText(action) ? action.trim().toUpperCase(Locale.ROOT) : null;
         String filter = """
-                from administration.audit_logs a
+                from platform.audit_logs a
                 left join identity.users actor on actor.id = a.actor_user_id
                 left join identity.users target on a.entity_table = 'users' and target.id = a.entity_id
-                left join profile.teacher_profiles tp on tp.user_id = target.id
-                left join profile.students st on st.user_id = target.id
+                left join identity.teacher_profiles tp on tp.user_id = target.id
+                left join identity.students st on st.user_id = target.id
                 where (actor.role = 'ADMIN' or (a.actor_user_id is null and a.teacher_id is null))
                   and (cast(? as varchar) is null or a.action_name = ?)
                 """;
@@ -109,22 +109,22 @@ public class AuditLogQueryService {
                    case when l.actor_user_id = l.teacher_id then 'Bạn'
                         when actor.role = 'ADMIN' then 'Quản trị viên' else 'Hệ thống' end as actor_name,
                    case l.entity_table
-                     when 'grade_item_scores' then (select gi.item_name from grading.grade_item_scores s
-                                                    join grading.grade_items gi on gi.id = s.grade_item_id where s.id = l.entity_id)
+                     when 'grade_item_scores' then (select gi.item_name from learning.grade_item_scores s
+                                                    join learning.grade_items gi on gi.id = s.grade_item_id where s.id = l.entity_id)
                      when 'session_attendances' then (select 'Buổi ' || to_char(cs.starts_at at time zone 'Asia/Ho_Chi_Minh', 'DD/MM/YYYY HH24:MI')
                                                       from classroom.session_attendances x
                                                       join classroom.class_sessions cs on cs.id = x.session_id where x.id = l.entity_id)
                      when 'tuition_invoices' then (select 'Phiếu ' || i.invoice_number from finance.tuition_invoices i where i.id = l.entity_id)
                      when 'tuition_payments' then (select 'Phiếu ' || i.invoice_number from finance.tuition_payments p
                                                    join finance.tuition_invoices i on i.id = p.invoice_id where p.id = l.entity_id)
-                     when 'tests' then (select t.test_title from assessment.tests t where t.id = l.entity_id)
-                     when 'students' then (select s.display_name from profile.students s where s.id = l.entity_id)
+                     when 'tests' then (select t.test_title from learning.tests t where t.id = l.entity_id)
+                     when 'students' then (select s.display_name from identity.students s where s.id = l.entity_id)
                    end as subject
             from (
               select a.id, a.actor_user_id, a.teacher_id, a.action_name, a.entity_table, a.entity_id,
                      a.old_values::text as old_values, a.new_values::text as new_values, a.created_at,
                      case a.entity_table
-                       when 'grade_item_scores' then (select s.enrollment_id from grading.grade_item_scores s where s.id = a.entity_id)
+                       when 'grade_item_scores' then (select s.enrollment_id from learning.grade_item_scores s where s.id = a.entity_id)
                        when 'session_attendances' then (select x.enrollment_id from classroom.session_attendances x where x.id = a.entity_id)
                        when 'tuition_invoices' then (select i.enrollment_id from finance.tuition_invoices i where i.id = a.entity_id)
                        when 'tuition_payments' then (select i.enrollment_id from finance.tuition_payments p
@@ -134,14 +134,14 @@ public class AuditLogQueryService {
                        when 'enrollment_surcharges' then (select d.enrollment_id from finance.enrollment_surcharges d where d.id = a.entity_id)
                        when 'session_count_adjustments' then (select d.enrollment_id from finance.session_count_adjustments d where d.id = a.entity_id)
                      end as enrollment_id
-              from administration.audit_logs a
+              from platform.audit_logs a
               where a.teacher_id = ?%s
             ) l
             left join identity.users actor on actor.id = l.actor_user_id
             left join classroom.class_enrollments e on e.id = l.enrollment_id and e.teacher_id = l.teacher_id
             left join finance.class_discounts cd on l.entity_table = 'class_discounts' and cd.id = l.entity_id
             left join classroom.classes c on c.id = coalesce(e.class_id, cd.class_id) and c.teacher_id = l.teacher_id
-            left join profile.students st on st.id = e.student_id
+            left join identity.students st on st.id = e.student_id
             where (cast(? as bigint) is null or c.id = ?)
             """;
 

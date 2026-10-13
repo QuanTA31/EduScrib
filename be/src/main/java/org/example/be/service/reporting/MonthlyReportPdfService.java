@@ -17,13 +17,20 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** A4 PDF of a monthly report (same content as the web view). */
 @Service
@@ -78,7 +85,7 @@ public class MonthlyReportPdfService {
                 PdfPTable table = table(new float[]{1.2f, 1.4f, 4}, "Ngày", "Điểm danh", "Nội dung buổi học");
                 for (Map<String, Object> s : sessions) {
                     table.addCell(PdfKit.cell(day((String) s.get("date")), PdfKit.regular(9), Element.ALIGN_LEFT));
-                    table.addCell(PdfKit.cell(ATTENDANCE.getOrDefault((String) s.get("status"), "Chưa điểm danh"), PdfKit.regular(9), Element.ALIGN_LEFT));
+                    table.addCell(PdfKit.cell(s.get("status") == null ? "Chưa điểm danh" : ATTENDANCE.getOrDefault((String) s.get("status"), "Chưa điểm danh"), PdfKit.regular(9), Element.ALIGN_LEFT));
                     table.addCell(PdfKit.cell((String) s.get("topic"), PdfKit.regular(9), Element.ALIGN_LEFT));
                 }
                 document.add(table);
@@ -117,8 +124,8 @@ public class MonthlyReportPdfService {
 
             List<Map<String, Object>> topics = (List<Map<String, Object>>) snap.getOrDefault("topics", List.of());
             if (!topics.isEmpty()) {
-                section(document, "Mức độ nắm vững theo chủ đề");
-                PdfPTable table = table(new float[]{4, 1.2f, 1.4f}, "Chủ đề", "Tỉ lệ", "Đánh giá");
+                section(document, "Mức độ nắm vững theo phần kiến thức");
+                PdfPTable table = table(new float[]{4, 1.2f, 1.4f}, "Phần kiến thức", "Tỉ lệ", "Đánh giá");
                 for (Map<String, Object> t : topics) {
                     table.addCell(PdfKit.cell((String) t.get("name"), PdfKit.regular(9), Element.ALIGN_LEFT));
                     table.addCell(PdfKit.cell(t.get("percent") + "%", PdfKit.regular(9), Element.ALIGN_RIGHT));
@@ -136,7 +143,7 @@ public class MonthlyReportPdfService {
                     table.addCell(PdfKit.cell(day((String) t.get("periodFrom")) + " – " + day((String) t.get("periodTo")), PdfKit.regular(9), Element.ALIGN_LEFT));
                     table.addCell(PdfKit.cell(money(t.get("total")), PdfKit.regular(9), Element.ALIGN_RIGHT));
                     table.addCell(PdfKit.cell(money(t.get("remaining")), PdfKit.regular(9), Element.ALIGN_RIGHT));
-                    table.addCell(PdfKit.cell(INVOICE.getOrDefault((String) t.get("status"), ""), PdfKit.regular(9), Element.ALIGN_LEFT));
+                    table.addCell(PdfKit.cell(t.get("status") == null ? "" : INVOICE.getOrDefault((String) t.get("status"), ""), PdfKit.regular(9), Element.ALIGN_LEFT));
                 }
                 document.add(table);
             }
@@ -158,6 +165,39 @@ public class MonthlyReportPdfService {
             document.close();
         }
         return out.toByteArray();
+    }
+
+    /**
+     * Renders every report as its own PDF and packs them into one zip. Entries are named after the student; drafts get
+     * a " (nhap)" suffix and duplicate names get " (2)", " (3)"…
+     */
+    public byte[] renderZip(List<MonthlyReportResponse> reports) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Set<String> used = new HashSet<>();
+        try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
+            for (MonthlyReportResponse report : reports) {
+                String base = safeName(report.studentName()) + (report.publishedAt() == null ? " (nhap)" : "");
+                String name = base + ".pdf";
+                for (int n = 2; !used.add(name); n++) {
+                    name = base + " (" + n + ").pdf";
+                }
+                zip.putNextEntry(new ZipEntry(name));
+                zip.write(render(report));
+                zip.closeEntry();
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out.toByteArray();
+    }
+
+    /** File-name-safe version of a student name: forbidden characters become underscores, capped at 100 characters. */
+    private static String safeName(String raw) {
+        String cleaned = (raw == null ? "" : raw).replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+        if (cleaned.isEmpty()) {
+            cleaned = "bao-cao";
+        }
+        return cleaned.length() > 100 ? cleaned.substring(0, 100) : cleaned;
     }
 
     /** Upper-cased section heading. */

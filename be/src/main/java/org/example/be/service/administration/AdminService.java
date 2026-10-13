@@ -103,7 +103,7 @@ public class AdminService {
                         select count(*) as n,
                                count(*) filter (where created_at + make_interval(days => ?) <= now() + make_interval(days => ?)) as urgent,
                                min(created_at) as oldest
-                        from administration.personal_data_deletion_requests where request_status in ('RECEIVED', 'IN_PROGRESS')
+                        from platform.personal_data_deletion_requests where request_status in ('RECEIVED', 'IN_PROGRESS')
                         """).params(DataDeletionRequestService.DEADLINE_DAYS, DataDeletionRequestService.URGENT_DAYS)
                 .query().singleRow();
         Timestamp oldest = (Timestamp) deletions.get("oldest");
@@ -179,8 +179,8 @@ public class AdminService {
 
     private static final String USER_FILTER = """
             from identity.users u
-            left join profile.teacher_profiles tp on tp.user_id = u.id
-            left join profile.students st on st.user_id = u.id
+            left join identity.teacher_profiles tp on tp.user_id = u.id
+            left join identity.students st on st.user_id = u.id
             left join subscription.teacher_current_subscriptions_view v on v.teacher_id = u.id
             where u.deleted_at is null and u.role <> 'ADMIN'
               and (cast(? as varchar) is null or u.role = ?)
@@ -245,13 +245,13 @@ public class AdminService {
                                 where r.user_id = u.id and r.revoked_at is null and r.expires_at > now()) as active_sessions,
                                v.plan_code, v.current_period_end,
                                (select count(*) from classroom.classes c where c.teacher_id = u.id and c.deleted_at is null) as class_count,
-                               (select count(*) from profile.teacher_students ts where ts.teacher_id = u.id) as student_count,
-                               (select coalesce(sum(f.size_bytes), 0) from common.stored_files f
+                               (select count(*) from identity.teacher_students ts where ts.teacher_id = u.id) as student_count,
+                               (select coalesce(sum(f.size_bytes), 0) from platform.stored_files f
                                 where f.owner_user_id = u.id and f.deleted_at is null) as storage_bytes,
-                               (select count(*) from common.stored_files f where f.owner_user_id = u.id and f.deleted_at is null) as file_count
+                               (select count(*) from platform.stored_files f where f.owner_user_id = u.id and f.deleted_at is null) as file_count
                         from identity.users u
-                        left join profile.teacher_profiles tp on tp.user_id = u.id
-                        left join profile.students st on st.user_id = u.id
+                        left join identity.teacher_profiles tp on tp.user_id = u.id
+                        left join identity.students st on st.user_id = u.id
                         left join identity.user_external_identities g on g.user_id = u.id and g.provider = 'GOOGLE'
                         left join subscription.teacher_current_subscriptions_view v on v.teacher_id = u.id
                         where u.id = ?
@@ -337,7 +337,7 @@ public class AdminService {
     public SystemStatsResponse systemStats() {
         List<StorageByPurpose> storage = jdbc.sql("""
                         select file_purpose, coalesce(sum(size_bytes), 0) as bytes, count(*) as files
-                        from common.stored_files where deleted_at is null
+                        from platform.stored_files where deleted_at is null
                         group by file_purpose order by bytes desc
                         """)
                 .query((rs, i) -> new StorageByPurpose(rs.getString("file_purpose"), rs.getLong("bytes"), rs.getLong("files")))
@@ -349,7 +349,7 @@ public class AdminService {
                                count(e.id) filter (where e.delivery_status = 'QUEUED') as queued
                         from generate_series((now() at time zone 'Asia/Ho_Chi_Minh')::date - 29,
                                              (now() at time zone 'Asia/Ho_Chi_Minh')::date, interval '1 day') as d(day)
-                        left join notification.email_deliveries e
+                        left join platform.email_deliveries e
                                on e.created_at >= (d.day at time zone 'Asia/Ho_Chi_Minh')
                               and e.created_at < ((d.day + interval '1 day') at time zone 'Asia/Ho_Chi_Minh')
                         group by d.day order by d.day
@@ -357,7 +357,7 @@ public class AdminService {
                 .query((rs, i) -> new DailyEmails(rs.getString("day"), rs.getLong("sent"), rs.getLong("failed"),
                         rs.getLong("queued")))
                 .list();
-        long queued = jdbc.sql("select count(*) from notification.email_deliveries where delivery_status = 'QUEUED'")
+        long queued = jdbc.sql("select count(*) from platform.email_deliveries where delivery_status = 'QUEUED'")
                 .query(Long.class).single();
         Map<String, Object> active = jdbc.sql("""
                         select count(*) filter (where coalesce(last_activity_at, last_login_at) > now() - interval '7 days') as d7,

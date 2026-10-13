@@ -15,14 +15,14 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "payment", name = "payos_checkouts")
+@Table(schema = "finance", name = "payos_checkouts")
 public class PayosCheckout extends BaseEntity {
 
     public enum Purpose { TUITION_INVOICE, SUBSCRIPTION }
 
     public enum Status { PENDING, PAID, CANCELLED, EXPIRED, NEEDS_REVIEW }
 
-    /** Globally unique PayOS order code from payment.payos_order_code_seq. */
+    /** Globally unique PayOS order code from finance.payos_order_code_seq. */
     @Column(name = "order_code", nullable = false)
     private Long orderCode;
 

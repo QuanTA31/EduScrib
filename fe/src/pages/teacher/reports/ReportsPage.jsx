@@ -1,12 +1,26 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { Download, Eye, FileBarChart, FileDown, FileSpreadsheet, RefreshCw, Send, Trash2, Upload } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  FileArchive,
+  FileBarChart,
+  FileDown,
+  FileSpreadsheet,
+  RefreshCw,
+  Send,
+  Trash2,
+  Upload,
+} from 'lucide-react'
 import PageHeader from '../../../components/ui/PageHeader.jsx'
 import Tabs from '../../../components/ui/Tabs.jsx'
 import Button from '../../../components/ui/Button.jsx'
 import Badge, { StatusBadge } from '../../../components/ui/Badge.jsx'
 import Modal from '../../../components/ui/Modal.jsx'
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.jsx'
 import { Card, CardBody, CardHeader } from '../../../components/ui/Card.jsx'
 import { Field, Input, Select, Textarea } from '../../../components/ui/Field.jsx'
 import DataTable from '../../../components/ui/DataTable.jsx'
@@ -54,95 +68,144 @@ const lastMonth = () => {
 
 // ----- monthly reports -----
 
-function MonthlyReportModal({ reportId, onClose }) {
+/**
+ * One monthly report. `ids` is the order shown in the table so the teacher can write comments student by student;
+ * the modal is remounted per report (key) so an unsaved comment never leaks to another student.
+ */
+function MonthlyReportModal({ reportId, ids, onNavigate, onClose }) {
   const report = useMonthlyReport(reportId)
   const saveComment = useMonthlyComment()
   const regenerate = useRegenerateMonthly()
   const publish = usePublishMonthly()
   const unpublish = useUnpublishMonthly()
   const [comment, setComment] = useState(null)
+  const [pendingLeave, setPendingLeave] = useState(null)
   const r = report.data
   const value = comment ?? r?.teacherComment ?? ''
+  const dirty = !!r && !r.publishedAt && comment != null && comment !== (r.teacherComment ?? '')
+  const index = ids.indexOf(reportId)
+  const prevId = index > 0 ? ids[index - 1] : null
+  const nextId = index >= 0 && index < ids.length - 1 ? ids[index + 1] : null
+  // Runs the action now, or after the teacher agrees to drop the unsaved comment
+  const leave = (action) => (dirty ? setPendingLeave(() => action) : action())
+  const saveAndNext = () => {
+    if (comment == null) return onNavigate(nextId)
+    saveComment.mutate({ id: r.id, teacherComment: value }, { onSuccess: () => onNavigate(nextId), onError: fail })
+  }
   return (
-    <Modal
-      open
-      onClose={onClose}
-      size="lg"
-      title={r ? `${r.studentName} · tháng ${r.month.slice(5, 7)}/${r.month.slice(0, 4)}` : 'Báo cáo tháng'}
-      subtitle={r ? `${r.className} · ${r.publishedAt ? `đã gửi ${dateTime(r.publishedAt)}` : 'bản nháp, học viên chưa thấy'}` : undefined}
-      footer={
-        r && (
-          <>
-            <Button variant="ghost" className="md:mr-auto" onClick={() => pdf(`/teacher/monthly-reports/${r.id}/pdf`)}>
-              <FileDown className="size-4" strokeWidth={1.5} /> PDF
-            </Button>
-            {r.publishedAt ? (
-              <Button
-                variant="secondary"
-                onClick={() => unpublish.mutate(r.id, { onSuccess: () => toast.success('Đã thu hồi báo cáo'), onError: fail })}
-              >
-                Thu hồi
+    <>
+      <Modal
+        open
+        onClose={() => leave(onClose)}
+        size="lg"
+        title={r ? `${r.studentName} · tháng ${r.month.slice(5, 7)}/${r.month.slice(0, 4)}` : 'Báo cáo tháng'}
+        subtitle={
+          r ? `${r.className} · ${r.publishedAt ? `đã gửi ${dateTime(r.publishedAt)}` : 'bản nháp, học viên chưa thấy'}` : undefined
+        }
+        footer={
+          r && (
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
+              <Button variant="ghost" className="md:mr-auto" onClick={() => pdf(`/teacher/monthly-reports/${r.id}/pdf`)}>
+                <FileDown className="size-4" strokeWidth={1.5} /> PDF
               </Button>
-            ) : (
-              <>
+              {prevId && (
+                <Button variant="ghost" onClick={() => leave(() => onNavigate(prevId))}>
+                  <ChevronLeft className="size-4" strokeWidth={1.5} /> Em trước
+                </Button>
+              )}
+              {nextId && (
+                <Button variant="ghost" onClick={() => leave(() => onNavigate(nextId))}>
+                  Em sau <ChevronRight className="size-4" strokeWidth={1.5} />
+                </Button>
+              )}
+              {r.publishedAt ? (
                 <Button
                   variant="secondary"
-                  onClick={() => regenerate.mutate(r.id, { onSuccess: () => toast.success('Đã cập nhật số liệu mới nhất'), onError: fail })}
+                  onClick={() => unpublish.mutate(r.id, { onSuccess: () => toast.success('Đã thu hồi báo cáo'), onError: fail })}
                 >
-                  <RefreshCw className="size-4" strokeWidth={1.5} /> Cập nhật số liệu
+                  Thu hồi
                 </Button>
-                <Button
-                  variant="solid"
-                  onClick={() =>
-                    saveComment.mutate(
-                      { id: r.id, teacherComment: value },
-                      {
-                        onSuccess: () =>
-                          publish.mutate([r.id], { onSuccess: () => toast.success('Đã gửi báo cáo cho học viên'), onError: fail }),
-                        onError: fail,
-                      },
-                    )
-                  }
-                >
-                  <Send className="size-4" strokeWidth={1.5} /> Lưu & gửi
-                </Button>
-              </>
-            )}
-          </>
-        )
-      }
-    >
-      {!r ? (
-        <SkeletonRows />
-      ) : (
-        <div className="flex flex-col gap-5">
-          {!r.publishedAt && (
-            <Field label="Nhận xét của giáo viên" hint="Chuyên cần, tiến bộ, điều cần cố gắng — phụ huynh đọc cùng học viên">
-              {(id) => (
+              ) : (
                 <>
-                  <Textarea id={id} rows={4} value={value} onChange={(e) => setComment(e.target.value)} />
                   <Button
                     variant="secondary"
-                    size="sm"
-                    className="mt-2 self-start"
-                    disabled={saveComment.isPending || comment == null}
+                    onClick={() =>
+                      regenerate.mutate(r.id, { onSuccess: () => toast.success('Đã cập nhật số liệu mới nhất'), onError: fail })
+                    }
+                  >
+                    <RefreshCw className="size-4" strokeWidth={1.5} /> Cập nhật số liệu
+                  </Button>
+                  <Button
+                    variant="solid"
                     onClick={() =>
                       saveComment.mutate(
                         { id: r.id, teacherComment: value },
-                        { onSuccess: () => (toast.success('Đã lưu nhận xét'), setComment(null)), onError: fail },
+                        {
+                          onSuccess: () =>
+                            publish.mutate([r.id], { onSuccess: () => toast.success('Đã gửi báo cáo cho học viên'), onError: fail }),
+                          onError: fail,
+                        },
                       )
                     }
                   >
-                    Lưu nhận xét
+                    <Send className="size-4" strokeWidth={1.5} /> Lưu & gửi
                   </Button>
+                  {nextId && (
+                    <Button variant="soft" disabled={saveComment.isPending} onClick={saveAndNext}>
+                      Lưu & sang em tiếp theo
+                    </Button>
+                  )}
                 </>
               )}
-            </Field>
-          )}
-          <MonthlyReportView report={{ ...r, teacherComment: r.publishedAt ? r.teacherComment : null }} />
-        </div>
-      )}
-    </Modal>
+            </div>
+          )
+        }
+      >
+        {!r ? (
+          <SkeletonRows />
+        ) : (
+          <div className="flex flex-col gap-5">
+            {!r.publishedAt && (
+              <Field label="Nhận xét của giáo viên" hint="Chuyên cần, tiến bộ, điều cần cố gắng — phụ huynh đọc cùng học viên">
+                {(id) => (
+                  <>
+                    <Textarea id={id} rows={4} value={value} onChange={(e) => setComment(e.target.value)} />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="mt-2 self-start"
+                      disabled={saveComment.isPending || comment == null}
+                      onClick={() =>
+                        saveComment.mutate(
+                          { id: r.id, teacherComment: value },
+                          { onSuccess: () => (toast.success('Đã lưu nhận xét'), setComment(null)), onError: fail },
+                        )
+                      }
+                    >
+                      Lưu nhận xét
+                    </Button>
+                  </>
+                )}
+              </Field>
+            )}
+            <MonthlyReportView report={{ ...r, teacherComment: r.publishedAt ? r.teacherComment : null }} />
+          </div>
+        )}
+      </Modal>
+      <ConfirmDialog
+        open={!!pendingLeave}
+        onClose={() => setPendingLeave(null)}
+        onConfirm={() => {
+          const action = pendingLeave
+          setPendingLeave(null)
+          action()
+        }}
+        title="Bỏ nhận xét chưa lưu?"
+        description="Nhận xét bạn vừa viết chưa được lưu và sẽ mất nếu rời khỏi báo cáo này."
+        confirmLabel="Bỏ thay đổi"
+        cancelLabel="Tiếp tục viết"
+      />
+    </>
   )
 }
 
@@ -155,7 +218,20 @@ function MonthlyTab() {
   const generate = useGenerateMonthly()
   const publish = usePublishMonthly()
   const [open, setOpen] = useState(null)
+  const [confirmSend, setConfirmSend] = useState(false)
+  const [zipping, setZipping] = useState(false)
   const drafts = reports.data?.filter((r) => !r.published) ?? []
+  const withAccount = drafts.filter((d) => d.studentHasAccount).length
+  const withoutAccount = drafts.length - withAccount
+  const downloadZip = () => {
+    setZipping(true)
+    downloadFile('/teacher/monthly-reports/pdf-zip', {
+      params: { classId: effectiveClass, month: `${month}-01` },
+      fallbackName: 'bao-cao-thang.zip',
+    })
+      .catch((e) => toast.error(e.message))
+      .finally(() => setZipping(false))
+  }
 
   return (
     <Card>
@@ -192,19 +268,13 @@ function MonthlyTab() {
           >
             <RefreshCw className="size-4" strokeWidth={1.5} /> Tạo / cập nhật báo cáo
           </Button>
+          {(reports.data?.length ?? 0) > 0 && (
+            <Button variant="secondary" size="sm" disabled={zipping} onClick={downloadZip}>
+              <FileArchive className="size-4" strokeWidth={1.5} /> {zipping ? 'Đang nén…' : 'Tải PDF cả lớp (.zip)'}
+            </Button>
+          )}
           {drafts.length > 0 && (
-            <Button
-              variant="solid"
-              size="sm"
-              disabled={publish.isPending}
-              onClick={() =>
-                window.confirm(`Gửi ${drafts.length} báo cáo cho học viên? Học viên có tài khoản nhận thông báo và email.`) &&
-                publish.mutate(
-                  drafts.map((d) => d.id),
-                  { onSuccess: (r) => toast.success(`Đã gửi ${r.published} báo cáo`), onError: fail },
-                )
-              }
-            >
+            <Button variant="solid" size="sm" disabled={publish.isPending} onClick={() => setConfirmSend(true)}>
               <Send className="size-4" strokeWidth={1.5} /> Gửi {drafts.length} báo cáo
             </Button>
           )}
@@ -256,7 +326,43 @@ function MonthlyTab() {
           />
         )}
       </QueryState>
-      {open && <MonthlyReportModal reportId={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <MonthlyReportModal
+          key={open}
+          reportId={open}
+          ids={reports.data?.map((r) => r.id) ?? []}
+          onNavigate={setOpen}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      <ConfirmDialog
+        open={confirmSend}
+        onClose={() => setConfirmSend(false)}
+        onConfirm={() =>
+          publish.mutate(
+            drafts.map((d) => d.id),
+            {
+              onSuccess: (r) => (toast.success(`Đã gửi ${r.published} báo cáo`), setConfirmSend(false)),
+              onError: fail,
+            },
+          )
+        }
+        title={`Gửi ${drafts.length} báo cáo?`}
+        description={
+          <div className="flex flex-col gap-2">
+            {withAccount > 0 && <p>{withAccount} học viên có tài khoản sẽ nhận thông báo và email.</p>}
+            {withoutAccount > 0 && (
+              <p>
+                {withoutAccount} học viên không có tài khoản sẽ <strong>không</strong> nhận — tải PDF (hoặc PDF cả lớp) để gửi cho phụ
+                huynh.
+              </p>
+            )}
+          </div>
+        }
+        confirmLabel="Gửi báo cáo"
+        tone="primary"
+        pending={publish.isPending}
+      />
     </Card>
   )
 }

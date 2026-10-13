@@ -14,7 +14,7 @@ public interface EmailDeliveryRepository extends JpaRepository<EmailDelivery, Lo
      * by another app instance are skipped, so no email is sent twice.
      */
     @Query(value = """
-            select * from notification.email_deliveries
+            select * from platform.email_deliveries
             where delivery_status = 'QUEUED' and scheduled_at <= :now
             order by scheduled_at
             limit :limit

@@ -12,7 +12,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "material", name = "material_folders")
+@Table(schema = "learning", name = "material_folders")
 public class MaterialFolder extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)

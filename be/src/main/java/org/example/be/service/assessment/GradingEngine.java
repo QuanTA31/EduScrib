@@ -25,7 +25,7 @@ public final class GradingEngine {
     /** Grades one answer in place against the question's choices. */
     public static void grade(TestQuestion testQuestion, TestAttemptAnswer answer, List<QuestionChoice> choices) {
         Long correctId = choices.stream().filter(QuestionChoice::isCorrect).map(QuestionChoice::getId).findFirst().orElse(null);
-        boolean correct = correctId != null && answer.getChoiceIds().size() == 1 && answer.getChoiceIds().contains(correctId);
+        boolean correct = correctId != null && correctId.equals(answer.getSelectedChoiceId());
         answer.setCorrect(correct);
         answer.setAwardedPoints(correct ? testQuestion.getPoints() : BigDecimal.ZERO);
     }

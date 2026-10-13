@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import dayjs from 'dayjs'
-import { AlertTriangle, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, CircleCheck, Clock, MapPin, Video } from 'lucide-react'
+import { AlertTriangle, CalendarClock, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, CircleCheck, Clock, MapPin, Video } from 'lucide-react'
 import PageHeader from '../../../components/ui/PageHeader.jsx'
 import Button from '../../../components/ui/Button.jsx'
 import { StatusBadge } from '../../../components/ui/Badge.jsx'
@@ -79,6 +79,12 @@ function SessionRow({ s, onOpen }) {
           {s.className}
         </p>
         {s.lessonTopic && <p className="mt-0.5 text-sm text-ink-muted">{s.lessonTopic}</p>}
+        {s.rescheduledFrom && (
+          <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted">
+            <CalendarClock className="size-3.5" strokeWidth={1.75} aria-hidden="true" /> Đã dời từ{' '}
+            {day(s.rescheduledFrom).format('DD/MM HH:mm')}
+          </p>
+        )}
         {s.location && (
           <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted">
             <MapPin className="size-3.5" strokeWidth={1.75} aria-hidden="true" /> {s.location}

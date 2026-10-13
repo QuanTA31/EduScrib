@@ -83,4 +83,21 @@ public class TuitionInvoice extends BaseEntity {
     /** Token of the public payment page /pay/{token}; created on demand by the teacher. */
     @Column(name = "public_payment_token", length = 64)
     private String publicPaymentToken;
+
+    /*
+     * Reminder state, written only by the reminder job through TuitionInvoiceRepository bulk updates (read-only here so
+     * a concurrent save of the invoice never overwrites it with stale values).
+     */
+
+    /** When the before-due reminder was sent (sent once per invoice). */
+    @Column(name = "before_due_reminded_at", insertable = false, updatable = false)
+    private Instant beforeDueRemindedAt;
+
+    /** Overdue reminders sent so far (capped by the teacher's max_overdue_reminders). */
+    @Column(name = "overdue_reminder_count", nullable = false, insertable = false, updatable = false)
+    private int overdueReminderCount;
+
+    /** When the last overdue reminder was sent. */
+    @Column(name = "last_overdue_reminded_at", insertable = false, updatable = false)
+    private Instant lastOverdueRemindedAt;
 }

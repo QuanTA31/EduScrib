@@ -20,7 +20,7 @@ import java.util.Map;
  * prices) and raises the default storage add-on prices, so the admin does not have to configure them by hand.
  * Every step is idempotent and only fills what is still empty / still at the seed value, so anything the admin edits
  * at /admin/plans is never overwritten. Runs after AdminBootstrap because prices need the admin as their author.
- * (Dev data comes from DevDataSeeder; tests keep the empty plans created by V1.)
+ * (Dev data comes from DevDataSeeder; tests keep the empty plans created by the baseline migrations.)
  */
 @Slf4j
 @Component
@@ -131,8 +131,8 @@ public class PlanDefaultsBootstrap implements ApplicationRunner {
     }
 
     /**
-     * Raises the V11 add-on prices (about 3,000 VND/GB/month of disk cost) to 6,000-7,000 VND/GB; only rows still at
-     * the V11 seed values are changed, so prices edited by the admin stay.
+     * Raises the seeded add-on prices (about 3,000 VND/GB/month of disk cost) to 6,000-7,000 VND/GB; only rows still at
+     * the baseline seed values are changed, so prices edited by the admin stay.
      */
     private void raiseAddonPrices() {
         // code, old monthly, old yearly, new monthly, new yearly (yearly = 10 x monthly)

@@ -93,9 +93,9 @@ class AdminToolsTest extends IntegrationTest {
     /** The dry run reports without creating or changing cleanup cases. */
     @Test
     void cleanupPreviewChangesNothing() {
-        long before = jdbc.sql("select count(*) from administration.account_cleanup_cases").query(Long.class).single();
+        long before = jdbc.sql("select count(*) from platform.account_cleanup_cases").query(Long.class).single();
         cleanupService.preview();
-        assertThat(jdbc.sql("select count(*) from administration.account_cleanup_cases").query(Long.class).single()).isEqualTo(before);
+        assertThat(jdbc.sql("select count(*) from platform.account_cleanup_cases").query(Long.class).single()).isEqualTo(before);
     }
 
     /** A teacher's change history never shows another teacher's rows, and admin-only actions stay out of it. */
@@ -122,13 +122,13 @@ class AdminToolsTest extends IntegrationTest {
 
     /** Number of audit rows with the given action name (all actors). */
     private long auditCount(String action) {
-        return jdbc.sql("select count(*) from administration.audit_logs where action_name = ?").param(action)
+        return jdbc.sql("select count(*) from platform.audit_logs where action_name = ?").param(action)
                 .query(Long.class).single();
     }
 
     /** Value of one expression (SQL text, test-only constant) on the newest audit row of the given action. */
     private String lastAudit(String action, String expression) {
-        return jdbc.sql("select " + expression + " from administration.audit_logs where action_name = ? order by id desc limit 1")
+        return jdbc.sql("select " + expression + " from platform.audit_logs where action_name = ? order by id desc limit 1")
                 .param(action).query(String.class).single();
     }
 

@@ -207,10 +207,10 @@ public class TeacherPayosAccountService {
     private List<PayosIssueResponse> issues(Long teacherId) {
         return jdbc.sql("""
                         select t.id, t.transaction_at, t.applied_amount as amount, t.reference, i.invoice_number, s.display_name, t.outcome_note
-                        from payment.payos_transactions t
-                        join payment.payos_checkouts c on c.id = t.checkout_id
+                        from finance.payos_transactions t
+                        join finance.payos_checkouts c on c.id = t.checkout_id
                         left join finance.tuition_invoices i on i.id = c.invoice_id
-                        left join profile.students s on s.id = i.student_id
+                        left join identity.students s on s.id = i.student_id
                         where c.teacher_id = ? and c.purpose = 'TUITION_INVOICE' and t.outcome = 'NEEDS_REVIEW'
                           and t.created_at >= now() - interval '60 days'
                         order by t.transaction_at desc limit 20

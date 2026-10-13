@@ -19,7 +19,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "payment", name = "payos_transactions")
+@Table(schema = "finance", name = "payos_transactions")
 public class PayosTransaction extends BaseEntity {
 
     public enum Source { WEBHOOK, SYNC }

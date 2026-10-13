@@ -10,7 +10,7 @@ import org.example.be.entity.BaseEntity;
 @Getter
 @Setter
 @Entity
-@Table(schema = "assessment", name = "question_choices")
+@Table(schema = "learning", name = "question_choices")
 public class QuestionChoice extends BaseEntity {
 
     @Column(name = "question_id", nullable = false)

@@ -145,10 +145,10 @@ class GradebookPublicationTest extends IntegrationTest {
         gradebookService.setFinalPublished(g.teacher(), g.classId(), true);
         entityManager.flush();
         // bypass the service: hide the component directly, leaving the final-grade flag TRUE
-        jdbc.sql("update grading.grade_components set is_published = false where id = :id").param("id", g.oral()).update();
+        jdbc.sql("update learning.grade_components set is_published = false where id = :id").param("id", g.oral()).update();
         entityManager.clear();
 
-        List<BigDecimal> visible = jdbc.sql("select distinct published_final_score from grading.student_visible_grades_view where enrollment_id = :e")
+        List<BigDecimal> visible = jdbc.sql("select distinct published_final_score from learning.student_visible_grades_view where enrollment_id = :e")
                 .param("e", g.enrollment()).query(BigDecimal.class).list();
         assertThat(visible).hasSize(1);
         assertThat(visible.getFirst()).isNull();
@@ -163,7 +163,7 @@ class GradebookPublicationTest extends IntegrationTest {
         gradebookService.setFinalPublished(g.teacher(), g.classId(), true);
         entityManager.flush();
 
-        List<BigDecimal> visible = jdbc.sql("select distinct published_final_score from grading.student_visible_grades_view where enrollment_id = :e")
+        List<BigDecimal> visible = jdbc.sql("select distinct published_final_score from learning.student_visible_grades_view where enrollment_id = :e")
                 .param("e", g.enrollment()).query(BigDecimal.class).list();
         assertThat(visible).hasSize(1);
         assertThat(visible.getFirst()).isEqualByComparingTo("7.30");
@@ -177,7 +177,7 @@ class GradebookPublicationTest extends IntegrationTest {
         publishAll(g);
         gradebookService.setFinalPublished(g.teacher(), g.classId(), true);
         entityManager.flush();
-        jdbc.sql("update grading.grade_components set is_published = false where id = :id").param("id", g.oral()).update();
+        jdbc.sql("update learning.grade_components set is_published = false where id = :id").param("id", g.oral()).update();
         entityManager.clear();
 
         List<MonthlyReportSummary> reports = monthlyReportService.generate(g.teacher(), g.classId(), monday.withDayOfMonth(1));

@@ -15,7 +15,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "administration", name = "account_cleanup_cases")
+@Table(schema = "platform", name = "account_cleanup_cases")
 public class AccountCleanupCase extends BaseEntity {
 
     public enum Status { FLAGGED, WARNED, APPROVED, SOFT_DELETED, PURGED, KEPT, RESTORED }

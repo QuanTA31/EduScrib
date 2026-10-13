@@ -60,13 +60,13 @@ public class PortfolioService {
         Map<String, Object> profile = jdbc.sql("""
                         select teacher_id, public_slug, full_name, headline, biography, honorific, slogan,
                                years_of_experience, facebook_url, youtube_url, website_url, theme_color, has_avatar, has_cover
-                        from public_site.public_teacher_profiles_view where public_slug = ?
+                        from identity.public_teacher_profiles_view where public_slug = ?
                         """)
                 .param(slug).query().listOfRows().stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("trang giáo viên"));
         List<PublicExperience> experiences = jdbc.sql("""
                         select title, organization, start_year, end_year, description
-                        from public_site.public_teacher_experiences_view where public_slug = ? order by display_order
+                        from identity.public_teacher_experiences_view where public_slug = ? order by display_order
                         """)
                 .param(slug)
                 .query((rs, i) -> new PublicExperience(rs.getString("title"), rs.getString("organization"),
@@ -76,7 +76,7 @@ public class PortfolioService {
         List<PublicClass> classes = jdbc.sql("""
                         select class_id, class_name, subject_name, grade_level, public_description, start_date, capacity,
                                seats_remaining, fee_model, fee_amount, weekly_schedule::text as weekly_schedule
-                        from public_site.public_teacher_open_classes_view where teacher_slug = ? order by class_name
+                        from classroom.public_teacher_open_classes_view where teacher_slug = ? order by class_name
                         """)
                 .param(slug)
                 .query((rs, i) -> new PublicClass(rs.getLong("class_id"), rs.getString("class_name"),
@@ -108,12 +108,12 @@ public class PortfolioService {
         if (phone == null && !StringUtils.hasText(request.email())) {
             throw ApiException.badRequest("Vui lòng để lại số điện thoại hoặc email");
         }
-        Long teacherId = jdbc.sql("select teacher_id from public_site.public_teacher_profiles_view where public_slug = ?")
+        Long teacherId = jdbc.sql("select teacher_id from identity.public_teacher_profiles_view where public_slug = ?")
                 .param(slug).query(Long.class).optional()
                 .orElseThrow(() -> ApiException.notFound("trang giáo viên"));
         Long classId = null;
         if (request.classId() != null) {
-            boolean listed = jdbc.sql("select count(*) from public_site.public_teacher_open_classes_view where class_id = ? and teacher_slug = ?")
+            boolean listed = jdbc.sql("select count(*) from classroom.public_teacher_open_classes_view where class_id = ? and teacher_slug = ?")
                     .params(request.classId(), slug).query(Long.class).single() > 0;
             classId = listed ? request.classId() : null;
         }

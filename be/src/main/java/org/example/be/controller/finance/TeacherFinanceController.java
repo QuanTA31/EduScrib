@@ -139,7 +139,11 @@ public class TeacherFinanceController {
         return invoiceService.get(teacherId(), invoiceId);
     }
 
-    /** POST /api/v1/teacher/invoices/generate — teacher only; creates draft invoices for a billing period. */
+    /**
+     * POST /api/v1/teacher/invoices/generate — teacher only; creates draft invoices for a billing period, for one class
+     * or, when {@code classId} is null, for every open (ACTIVE/PAUSED) class of the caller; 404 if the given class
+     * belongs to another teacher.
+     */
     @PostMapping("/invoices/generate")
     public GenerateInvoicesResponse generate(@Valid @RequestBody GenerateInvoicesRequest request) {
         return invoiceService.generate(teacherId(), request);

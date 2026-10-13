@@ -84,8 +84,8 @@ public class AttendanceStatsService {
                         join classroom.class_sessions cs on cs.id = a.session_id
                         join classroom.class_enrollments e on e.id = a.enrollment_id
                         join classroom.classes c on c.id = a.class_id
-                        join profile.students s on s.id = e.student_id
-                        left join profile.teacher_students ts on ts.teacher_id = a.teacher_id and ts.student_id = e.student_id
+                        join identity.students s on s.id = e.student_id
+                        left join identity.teacher_students ts on ts.teacher_id = a.teacher_id and ts.student_id = e.student_id
                         where a.teacher_id = ? and cs.deleted_at is null and cs.session_status <> 'CANCELLED'
                           and cs.starts_at >= ? and cs.starts_at < ? and e.deleted_at is null
                           and e.enrollment_status <> 'WITHDRAWN' and c.deleted_at is null

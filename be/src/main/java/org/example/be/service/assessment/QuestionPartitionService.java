@@ -58,9 +58,9 @@ public class QuestionPartitionService {
         long[] unassigned = new long[2];
         jdbc.sql("""
                         select q.partition_id, count(*) as total,
-                               count(*) filter (where not exists (select 1 from assessment.question_choices c
+                               count(*) filter (where not exists (select 1 from learning.question_choices c
                                                                   where c.question_id = q.id and c.is_correct)) as missing
-                        from assessment.questions q
+                        from learning.questions q
                         where q.teacher_id = ? and q.deleted_at is null
                         group by q.partition_id
                         """).param(teacherId)

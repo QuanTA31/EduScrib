@@ -18,7 +18,7 @@ import java.util.Set;
 @Getter
 @Setter
 @Entity
-@Table(schema = "material", name = "materials")
+@Table(schema = "learning", name = "materials")
 public class Material extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)
@@ -44,17 +44,17 @@ public class Material extends BaseEntity {
     private String extractedText;
 
     @ElementCollection
-    @CollectionTable(schema = "material", name = "material_tag_links", joinColumns = @JoinColumn(name = "material_id"))
+    @CollectionTable(schema = "learning", name = "material_tag_links", joinColumns = @JoinColumn(name = "material_id"))
     @Column(name = "tag_id")
     private Set<Long> tagIds = new LinkedHashSet<>();
 
     @ElementCollection
-    @CollectionTable(schema = "material", name = "material_class_shares", joinColumns = @JoinColumn(name = "material_id"))
+    @CollectionTable(schema = "learning", name = "material_class_shares", joinColumns = @JoinColumn(name = "material_id"))
     @Column(name = "class_id")
     private Set<Long> sharedClassIds = new LinkedHashSet<>();
 
     @ElementCollection
-    @CollectionTable(schema = "material", name = "material_student_shares", joinColumns = @JoinColumn(name = "material_id"))
+    @CollectionTable(schema = "learning", name = "material_student_shares", joinColumns = @JoinColumn(name = "material_id"))
     @Column(name = "student_id")
     private Set<Long> sharedStudentIds = new LinkedHashSet<>();
 

@@ -5,7 +5,6 @@ import org.example.be.auth.entity.User;
 import org.example.be.auth.repository.UserRepository;
 import org.example.be.entity.classroom.AbsenceRequest;
 import org.example.be.entity.classroom.ClassEnrollment;
-import org.example.be.entity.classroom.ClassJoinCode;
 import org.example.be.entity.classroom.ClassJoinRequest;
 import org.example.be.entity.classroom.ClassSession;
 import org.example.be.entity.classroom.ClassStatus;
@@ -14,7 +13,6 @@ import org.example.be.entity.classroom.SessionAttendance;
 import org.example.be.entity.classroom.Subject;
 import org.example.be.repository.classroom.AbsenceRequestRepository;
 import org.example.be.repository.classroom.ClassEnrollmentRepository;
-import org.example.be.repository.classroom.ClassJoinCodeRepository;
 import org.example.be.repository.classroom.ClassJoinRequestRepository;
 import org.example.be.repository.classroom.ClassSessionRepository;
 import org.example.be.repository.classroom.ClassroomRepository;
@@ -78,7 +76,6 @@ public class StudentPortalService {
     private final SubjectRepository subjectRepository;
     private final ClassSessionRepository sessionRepository;
     private final SessionAttendanceRepository attendanceRepository;
-    private final ClassJoinCodeRepository joinCodeRepository;
     private final ClassJoinRequestRepository joinRequestRepository;
     private final ClassroomService classroomService;
     private final InvoiceService invoiceService;
@@ -101,15 +98,14 @@ public class StudentPortalService {
         List<InvoiceResponse> invoices = invoiceService.forStudent(student.getId());
         List<InvoiceResponse> unpaid = invoices.stream().filter(i -> i.remainingAmount() > 0).toList();
         List<Long> enrollmentIds = currentEnrollments(student.getId()).stream().map(ClassEnrollment::getId).toList();
-        List<SessionAttendance> attendances = attendanceRepository.findByEnrollmentIdIn(enrollmentIds);
-        long attended = attendances.stream().filter(a -> a.getAttendanceStatus() == SessionAttendance.Status.PRESENT
-                || a.getAttendanceStatus() == SessionAttendance.Status.LATE).count();
+        StudentAttendanceResponse attendance = attendance(userId, null);
+        long attended = attendance.present() + attendance.late();
         Instant now = Instant.now();
         List<StudentSessionResponse> upcoming = sessions(userId, now, now.plus(7, ChronoUnit.DAYS)).stream()
                 .filter(s -> s.sessionStatus() != ClassSession.Status.CANCELLED).limit(6).toList();
         return new StudentOverviewResponse(student.getDisplayName(), enrollmentIds.size(),
                 unpaid.stream().mapToLong(InvoiceResponse::remainingAmount).sum(), unpaid.size(),
-                (int) unpaid.stream().filter(InvoiceResponse::overdue).count(), attended, attendances.size(), upcoming);
+                (int) unpaid.stream().filter(InvoiceResponse::overdue).count(), attended, attendance.history().size(), upcoming);
     }
 
     /** Session balance of each prepaid-package class the student attends. */
@@ -179,7 +175,7 @@ public class StudentPortalService {
                     s.getSessionType(), s.getSessionStatus(), s.getStartsAt(), s.getEndsAt(), s.getLessonTopic(),
                     s.getMeetingUrl(), a != null ? a.getAttendanceStatus() : null, overlapping.contains(s.getId()),
                     s.getLocation() != null ? s.getLocation() : c.getLocation(), a != null ? a.getNote() : null,
-                    request != null ? request.getRequestStatus() : null));
+                    request != null ? request.getRequestStatus() : null, s.getRescheduledFrom()));
         }
         result.sort(Comparator.comparing(StudentSessionResponse::startsAt));
         return result;
@@ -199,9 +195,8 @@ public class StudentPortalService {
     public MyJoinRequestResponse requestToJoin(Long userId, String rawCode) {
         Student student = requireStudent(userId);
         String code = rawCode.trim().toUpperCase(Locale.ROOT);
-        ClassJoinCode joinCode = joinCodeRepository.findByJoinCodeAndActiveTrue(code)
+        Classroom classroom = classroomRepository.findByJoinCode(code)
                 .orElseThrow(() -> ApiException.badRequest("Mã lớp không đúng hoặc đã hết hiệu lực"));
-        Classroom classroom = classroomRepository.findById(joinCode.getClassId()).orElseThrow();
         if (classroom.getDeletedAt() != null || classroom.getClassStatus() == ClassStatus.CANCELLED
                 || classroom.getClassStatus() == ClassStatus.ENDED || !classroom.isAcceptingJoinRequests()) {
             throw ApiException.badRequest("Lớp hiện không nhận học viên mới");
@@ -365,10 +360,12 @@ public class StudentPortalService {
                         .distinct().toList()).stream()
                 .filter(s -> s.getDeletedAt() == null && s.getSessionStatus() != ClassSession.Status.CANCELLED)
                 .collect(Collectors.toMap(ClassSession::getId, Function.identity()));
+        Map<Long, String> teacherNames = new HashMap<>();
         List<StudentAttendanceRow> history = marks.stream()
                 .filter(a -> sessions.containsKey(a.getSessionId()) && classes.containsKey(a.getClassId()))
                 .map(a -> new StudentAttendanceRow(a.getSessionId(), a.getClassId(), classes.get(a.getClassId()).getClassName(),
-                        sessions.get(a.getSessionId()).getStartsAt(), a.getAttendanceStatus(), a.getNote()))
+                        sessions.get(a.getSessionId()).getStartsAt(), a.getAttendanceStatus(), a.getNote(),
+                        teacherNames.computeIfAbsent(classes.get(a.getClassId()).getTeacherId(), this::teacherName)))
                 .sorted(Comparator.comparing(StudentAttendanceRow::startsAt).reversed()).toList();
         long present = history.stream().filter(r -> r.status() == SessionAttendance.Status.PRESENT).count();
         long late = history.stream().filter(r -> r.status() == SessionAttendance.Status.LATE).count();

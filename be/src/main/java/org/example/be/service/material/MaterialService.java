@@ -145,7 +145,7 @@ public class MaterialService {
         List<Material> materials;
         if (query != null && !query.isBlank()) {
             List<Long> ids = jdbc.sql("""
-                            select id from material.materials
+                            select id from learning.materials
                             where teacher_id = ? and deleted_at is null
                               and (search_vector @@ plainto_tsquery('simple', ?)
                                    or lower(material_title) like ? or lower(coalesce(extracted_text, '')) like ?)
@@ -353,7 +353,7 @@ public class MaterialService {
                                    or f.content_type like 'application/vnd.openxmlformats%'
                                    or f.content_type like 'application/vnd.ms-%'), 0) as documents,
                                coalesce(sum(f.size_bytes), 0) as total
-                        from material.materials m join common.stored_files f on f.id = m.file_id
+                        from learning.materials m join platform.stored_files f on f.id = m.file_id
                         where m.teacher_id = ? and m.deleted_at is null and f.deleted_at is null
                         """).param(teacherId).query().singleRow();
         long images = ((Number) split.get("images")).longValue();
@@ -367,8 +367,8 @@ public class MaterialService {
     @Transactional
     public void recordStudentAccess(Long materialId, boolean inline) {
         jdbc.sql(inline
-                        ? "update material.materials set view_count = view_count + 1 where id = ?"
-                        : "update material.materials set download_count = download_count + 1 where id = ?")
+                        ? "update learning.materials set view_count = view_count + 1 where id = ?"
+                        : "update learning.materials set download_count = download_count + 1 where id = ?")
                 .param(materialId).update();
     }
 
@@ -516,7 +516,7 @@ public class MaterialService {
         if (teacherIds.isEmpty()) {
             return Map.of();
         }
-        return jdbc.sql("select user_id, full_name from profile.teacher_profiles where user_id in (:ids)")
+        return jdbc.sql("select user_id, full_name from identity.teacher_profiles where user_id in (:ids)")
                 .param("ids", teacherIds)
                 .query((rs, i) -> Map.entry(rs.getLong("user_id"), rs.getString("full_name"))).list().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));

@@ -16,7 +16,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "payment", name = "teacher_payos_accounts")
+@Table(schema = "finance", name = "teacher_payos_accounts")
 public class TeacherPayosAccount extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)

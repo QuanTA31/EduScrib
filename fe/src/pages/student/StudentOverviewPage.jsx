@@ -142,7 +142,7 @@ export default function StudentOverviewPage() {
                                   <p className="font-extrabold text-ink">{day(s.startsAt).format('DD/MM')}</p>
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate font-bold text-ink">{s.className}</p>
+                                  <p className="line-clamp-2 font-bold break-words text-ink">{s.className}</p>
                                   <p className="truncate text-xs text-ink-muted">
                                     {time(s.startsAt)} – {time(s.endsAt)} · {s.teacherName}
                                   </p>

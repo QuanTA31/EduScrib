@@ -76,4 +76,8 @@ public class Classroom extends BaseEntity {
     /** Room or place of the class, e.g. "Phòng 402 · Cơ sở 1". */
     @Column(length = 200)
     private String location;
+
+    /** Current join code (readable alphabet, unique); rotating overwrites it, so an old code stops working. */
+    @Column(name = "join_code", length = 12)
+    private String joinCode;
 }

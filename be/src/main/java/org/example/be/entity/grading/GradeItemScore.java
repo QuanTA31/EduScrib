@@ -13,7 +13,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "grading", name = "grade_item_scores")
+@Table(schema = "learning", name = "grade_item_scores")
 public class GradeItemScore extends BaseEntity {
 
     @Column(name = "class_id", nullable = false)

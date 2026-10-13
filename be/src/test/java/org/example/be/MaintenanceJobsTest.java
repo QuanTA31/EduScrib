@@ -41,6 +41,8 @@ class MaintenanceJobsTest extends IntegrationTest {
     private DataSource dataSource;
     @Autowired
     private JdbcClient jdbc;
+    @Autowired
+    private jakarta.persistence.EntityManager entityManager;
 
     /** Expired tokens (also inside a rotation chain), old notifications and finished emails go; recent and queued rows stay. */
     @Test
@@ -68,11 +70,11 @@ class MaintenanceJobsTest extends IntegrationTest {
         assertThat(exists("identity.refresh_tokens", expired)).isFalse();
         assertThat(exists("identity.refresh_tokens", fresh)).isTrue();
         assertThat(exists("identity.refresh_tokens", linked)).isTrue();
-        assertThat(exists("notification.in_app_notifications", oldNotice)).isFalse();
-        assertThat(exists("notification.in_app_notifications", newNotice)).isTrue();
-        assertThat(exists("notification.email_deliveries", oldSent)).isFalse();
-        assertThat(exists("notification.email_deliveries", oldQueued)).isTrue();
-        assertThat(exists("notification.email_deliveries", newSent)).isTrue();
+        assertThat(exists("platform.in_app_notifications", oldNotice)).isFalse();
+        assertThat(exists("platform.in_app_notifications", newNotice)).isTrue();
+        assertThat(exists("platform.email_deliveries", oldSent)).isFalse();
+        assertThat(exists("platform.email_deliveries", oldQueued)).isTrue();
+        assertThat(exists("platform.email_deliveries", newSent)).isTrue();
     }
 
     /** A job is skipped while another connection (another app instance) holds its lock, and runs once it is released. */
@@ -125,7 +127,7 @@ class MaintenanceJobsTest extends IntegrationTest {
     /** Inserts an in-app notification created at the given time; returns its id. */
     private Long notification(Long userId, Instant createdAt) {
         return jdbc.sql("""
-                        insert into notification.in_app_notifications (recipient_user_id, notification_type, title, created_at)
+                        insert into platform.in_app_notifications (recipient_user_id, notification_type, title, created_at)
                         values (?, 'TEST', 'Thông báo', ?) returning id
                         """).params(userId, Timestamp.from(createdAt)).query(Long.class).single();
     }
@@ -133,7 +135,7 @@ class MaintenanceJobsTest extends IntegrationTest {
     /** Inserts an outbox email with the given status, created at the given time; returns its id. */
     private Long email(String status, Instant createdAt) {
         return jdbc.sql("""
-                        insert into notification.email_deliveries
+                        insert into platform.email_deliveries
                           (recipient_email, email_template, subject, body_html, delivery_status, scheduled_at, created_at)
                         values ('hv@test.local', 'TEST', 'Tiêu đề', '<p>Nội dung</p>', ?, ?, ?) returning id
                         """)
@@ -146,11 +148,52 @@ class MaintenanceJobsTest extends IntegrationTest {
         return jdbc.sql("select count(*) from " + table + " where id = ?").param(id).query(Long.class).single() > 0;
     }
 
-    /** In-app reminders of the given kind recorded for the invoice. */
+    /** Reminders of the given kind (BEFORE_DUE / OVERDUE) recorded on the invoice's reminder columns. */
     private long reminders(Long invoiceId, String kind) {
         return jdbc.sql("""
-                        select count(*) from finance.payment_reminder_deliveries
-                        where invoice_id = ? and reminder_kind = ? and delivery_channel = 'IN_APP'
-                        """).params(invoiceId, kind).query(Long.class).single();
+                        select case when ? = 'BEFORE_DUE' then (case when before_due_reminded_at is null then 0 else 1 end)
+                                    else overdue_reminder_count end
+                        from finance.tuition_invoices where id = ?
+                        """).params(kind, invoiceId).query(Long.class).single();
+    }
+
+    /** Overdue reminders stop at maxOverdueReminders and paid invoices are never reminded. */
+    @Test
+    void overdueRemindersAreCappedAndPaidInvoicesSkipped() {
+        Long teacher = createTeacher("Cô Nhắc Giới Hạn");
+        LocalDate start = LocalDate.now().withDayOfMonth(1);
+        ClassDetailResponse classroom = createClass(teacher, "Toán 7", FeeModel.MONTHLY, 500_000, start);
+        Long[] debtor = createStudentAccount("Học Viên Nợ Hai");
+        Long[] payer = createStudentAccount("Học Viên Đã Đóng");
+        enrollAccount(teacher, debtor[1], classroom.id(), start);
+        enrollAccount(teacher, payer[1], classroom.id(), start);
+        reminderService.updateSettings(teacher,
+                new org.example.be.dto.finance.FinanceDtos.ReminderSettingsRequest(true, 3, 1, 1, 2));
+        var drafts = invoiceService.generate(teacher, new GenerateInvoicesRequest(classroom.id(), start, LocalDate.now())).invoices();
+        LocalDate due = null;
+        Long paidInvoice = null;
+        Long openInvoice = null;
+        for (InvoiceResponse draft : drafts) {
+            InvoiceResponse issued = invoiceService.issue(teacher, draft.id());
+            due = issued.dueDate();
+            if (issued.studentId().equals(payer[1])) {
+                paidInvoice = issued.id();
+                invoiceService.recordPayment(teacher, issued.id(), new org.example.be.dto.finance.FinanceDtos.PaymentRequest(
+                        issued.totalAmount(), null, org.example.be.entity.finance.TuitionPayment.Method.CASH, null, null));
+            } else {
+                openInvoice = issued.id();
+            }
+        }
+        LocalDate today = due.plusDays(2);
+        for (int i = 0; i < 4; i++) {
+            reminderService.sendDueReminders(today);
+            entityManager.flush();
+            jdbc.sql("update finance.tuition_invoices set last_overdue_reminded_at = now() - interval '3 days' where id = ?")
+                    .param(openInvoice).update();
+            entityManager.clear();
+        }
+        assertThat(reminders(openInvoice, "OVERDUE")).isEqualTo(2);
+        assertThat(reminders(paidInvoice, "OVERDUE")).isZero();
+        assertThat(reminders(paidInvoice, "BEFORE_DUE")).isZero();
     }
 }

@@ -15,7 +15,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "grading", name = "grade_structure_templates")
+@Table(schema = "learning", name = "grade_structure_templates")
 public class GradeStructureTemplate extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)

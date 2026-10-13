@@ -50,4 +50,12 @@ public class TuitionPayment extends BaseEntity {
 
     @Column(name = "void_reason", length = 500)
     private String voidReason;
+
+    /** Receipt number "PT…" (per teacher and year, from teacher_document_sequences); kept when the payment is voided. */
+    @Column(name = "receipt_number", length = 30)
+    private String receiptNumber;
+
+    /** When the receipt was issued (counts towards the monthly receipt limit of the plan). */
+    @Column(name = "receipt_issued_at")
+    private Instant receiptIssuedAt;
 }

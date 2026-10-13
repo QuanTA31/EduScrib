@@ -16,7 +16,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "common", name = "stored_files")
+@Table(schema = "platform", name = "stored_files")
 public class StoredFile extends BaseEntity {
 
     public enum Purpose { TEACHER_AVATAR, TEACHER_COVER, MATERIAL, RECEIPT_PDF, REPORT_TEMPLATE, REPORT_OUTPUT, MONTHLY_REPORT_PDF, FEEDBACK_SCREENSHOT }

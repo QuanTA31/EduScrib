@@ -16,7 +16,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "assessment", name = "question_topics")
+@Table(schema = "learning", name = "question_topics")
 public class QuestionPartition extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)

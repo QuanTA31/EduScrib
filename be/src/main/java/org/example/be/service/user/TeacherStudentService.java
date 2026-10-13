@@ -52,6 +52,7 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.Comparator;
@@ -175,7 +176,7 @@ public class TeacherStudentService {
         teacherStudentRepository.flush(); // codes assigned earlier in this transaction must be visible to the query
         int next = jdbc.sql("""
                         select coalesce(max(cast(substring(student_code from '^HV-([0-9]{1,6})$') as int)), 0) + 1
-                        from profile.teacher_students where teacher_id = ?
+                        from identity.teacher_students where teacher_id = ?
                         """).param(teacherId).query(Integer.class).single();
         return "HV-" + String.format("%04d", next);
     }
@@ -188,9 +189,9 @@ public class TeacherStudentService {
         Map<Long, BigDecimal> averages = new HashMap<>();
         jdbc.sql("""
                         select e.student_id, round(avg(s.score), 2) as average
-                        from grading.grade_item_scores s
+                        from learning.grade_item_scores s
                         join classroom.class_enrollments e on e.id = s.enrollment_id
-                        join grading.grade_items gi on gi.id = s.grade_item_id and gi.deleted_at is null
+                        join learning.grade_items gi on gi.id = s.grade_item_id and gi.deleted_at is null
                         where e.teacher_id = ? group by e.student_id
                         """).param(teacherId)
                 .query(rs -> {
@@ -378,22 +379,20 @@ public class TeacherStudentService {
         jdbc.sql("update finance.tuition_invoices set student_id = ? where student_id = ? and teacher_id = ?")
                 .params(targetStudentId, sourceStudentId, teacherId).update();
         jdbc.sql("""
-                        update assessment.test_attempts a set matched_student_id = ?
-                        where a.matched_student_id = ? and a.test_id in (select id from assessment.tests where teacher_id = ?)
+                        update learning.test_attempts a set matched_student_id = ?
+                        where a.matched_student_id = ? and a.test_id in (select id from learning.tests where teacher_id = ?)
                         """).params(targetStudentId, sourceStudentId, teacherId).update();
         jdbc.sql("""
-                        insert into material.material_student_shares (material_id, student_id, shared_at)
-                        select ms.material_id, ?, ms.shared_at from material.material_student_shares ms
-                        join material.materials m on m.id = ms.material_id and m.teacher_id = ?
+                        insert into learning.material_student_shares (material_id, student_id, shared_at)
+                        select ms.material_id, ?, ms.shared_at from learning.material_student_shares ms
+                        join learning.materials m on m.id = ms.material_id and m.teacher_id = ?
                         where ms.student_id = ? on conflict do nothing
                         """).params(targetStudentId, teacherId, sourceStudentId).update();
         jdbc.sql("""
-                        delete from material.material_student_shares ms using material.materials m
+                        delete from learning.material_student_shares ms using learning.materials m
                         where m.id = ms.material_id and m.teacher_id = ? and ms.student_id = ?
                         """).params(teacherId, sourceStudentId).update();
-        jdbc.sql("update profile.teacher_student_comments set student_id = ? where student_id = ? and teacher_id = ?")
-                .params(targetStudentId, sourceStudentId, teacherId).update();
-        jdbc.sql("update profile.student_profile_claim_invites set revoked_at = now() where student_id = ? and used_at is null and revoked_at is null")
+        jdbc.sql("update identity.student_profile_claim_invites set revoked_at = now() where student_id = ? and used_at is null and revoked_at is null")
                 .param(sourceStudentId).update();
 
         if (StringUtils.hasText(sourceRelation.getPrivateNote())) {
@@ -454,12 +453,27 @@ public class TeacherStudentService {
         return toRoster(enrollment, student, List.of());
     }
 
-    /** Marks the enrollment WITHDRAWN as of today; attendance and invoices are kept. */
+    /**
+     * Marks the enrollment WITHDRAWN as of {@code leftOn} (null = today); calling it again on a withdrawn enrollment
+     * updates the date. Attendance and existing invoices are kept unchanged.
+     *
+     * @throws ApiException 404 when the enrollment is not the teacher's; 400 when the date is in the future or before
+     *                      the enrollment date
+     */
     @Transactional
-    public void withdraw(Long teacherId, Long enrollmentId) {
+    public void withdraw(Long teacherId, Long enrollmentId, LocalDate leftOn) {
         ClassEnrollment enrollment = access.requireEnrollment(teacherId, enrollmentId);
+        LocalDate today = LocalDate.now(properties.zoneId());
+        LocalDate date = leftOn != null ? leftOn : today;
+        if (date.isAfter(today)) {
+            throw ApiException.badRequest("Ngày nghỉ không được ở tương lai");
+        }
+        if (enrollment.getEnrolledOn() != null && date.isBefore(enrollment.getEnrolledOn())) {
+            throw ApiException.badRequest("Ngày nghỉ phải từ ngày vào lớp ("
+                    + enrollment.getEnrolledOn().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")");
+        }
         enrollment.setEnrollmentStatus(ClassEnrollment.Status.WITHDRAWN);
-        enrollment.setLeftOn(LocalDate.now(properties.zoneId()));
+        enrollment.setLeftOn(date);
     }
 
     /** Switches an enrollment between ACTIVE and PAUSED; withdrawn enrollments cannot change. */

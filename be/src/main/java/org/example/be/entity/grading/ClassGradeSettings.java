@@ -15,7 +15,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "grading", name = "class_grade_settings")
+@Table(schema = "learning", name = "class_grade_settings")
 public class ClassGradeSettings {
 
     @Id

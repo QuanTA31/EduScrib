@@ -7,8 +7,9 @@ import Modal from '../../components/ui/Modal.jsx'
 import { EmptyState, QueryState } from '../../components/ui/Feedback.jsx'
 import { RevealGroup, RevealItem } from '../../components/ui/Reveal.jsx'
 import MonthlyReportView from '../../features/reports/MonthlyReportView.jsx'
-import { useStudentReports } from '../../features/student/api.js'
+import { useStudentClasses, useStudentReports } from '../../features/student/api.js'
 import PortalFilter from '../../features/student/components/PortalFilter.jsx'
+import NoClassState from '../../features/student/components/NoClassState.jsx'
 import { matchPortalFilter, usePortalClasses } from '../../features/student/portalFilter.js'
 import { downloadFile } from '../../lib/download.js'
 import { dateTime } from '../../lib/format.js'
@@ -20,6 +21,7 @@ export default function StudentReportsPage() {
   const [open, setOpen] = useState(null)
   const [filter, setFilter] = useState('')
   const classes = usePortalClasses()
+  const noClass = useStudentClasses().data?.length === 0
   return (
     <>
       <PageHeader
@@ -32,6 +34,7 @@ export default function StudentReportsPage() {
       <QueryState query={reports}>
         {(all) => {
           const list = all.filter((r) => matchPortalFilter(r, filter, classes))
+          if (all.length === 0 && noClass) return <NoClassState framed />
           return list.length === 0 ? (
             <EmptyState
               icon={FileBarChart}

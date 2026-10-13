@@ -95,7 +95,7 @@ export default function MonthlyReportView({ report }) {
       )}
 
       {snap.topics?.length > 0 && (
-        <Section title="Mức độ nắm vững theo chủ đề">
+        <Section title="Mức độ nắm vững theo phần kiến thức">
           <ul className="flex flex-col gap-2 text-sm">
             {snap.topics.map((t) => (
               <li key={t.name} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">

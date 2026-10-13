@@ -21,4 +21,10 @@ public interface ClassroomRepository extends JpaRepository<Classroom, Long> {
 
     /** Counts the teacher's non-deleted classes in any of the given statuses (plan limit check). */
     long countByTeacherIdAndClassStatusInAndDeletedAtIsNull(Long teacherId, Collection<ClassStatus> statuses);
+
+    /** Whether any class (any teacher, deleted included) already uses this join code (codes are globally unique). */
+    boolean existsByJoinCode(String joinCode);
+
+    /** Class owning the given join code; callers still check deletion, status and whether it accepts requests. */
+    Optional<Classroom> findByJoinCode(String joinCode);
 }

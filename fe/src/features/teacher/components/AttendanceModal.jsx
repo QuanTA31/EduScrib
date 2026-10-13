@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Check, CheckCheck, ChevronDown, MessageSquareText, X } from 'lucide-react'
+import { CalendarClock, Check, CheckCheck, ChevronDown, MessageSquareText, X } from 'lucide-react'
+import RescheduleSessionModal from './RescheduleSessionModal.jsx'
 import Modal from '../../../components/ui/Modal.jsx'
 import Button from '../../../components/ui/Button.jsx'
 import Badge from '../../../components/ui/Badge.jsx'
@@ -10,7 +11,7 @@ import { EmptyState, SkeletonRows } from '../../../components/ui/Feedback.jsx'
 import { useAttendance, useCancelSession, useMarkAttendance, useRestoreSession, useReviewAbsence, useUpdateSession } from '../api.js'
 import { errorMessage } from '../../../lib/api.js'
 import { ABSENCE_STATUS, ATTENDANCE, ENROLLMENT_STATUS, SESSION_STATUS, SESSION_TYPE } from '../../../lib/labels.js'
-import { date, time } from '../../../lib/format.js'
+import { date, dateTime, time } from '../../../lib/format.js'
 
 const OPTIONS = ['PRESENT', 'LATE', 'ABSENT_EXCUSED', 'ABSENT_UNEXCUSED']
 const ACTIVE_STYLE = {
@@ -45,6 +46,7 @@ function AttendanceDialog({ session, onClose }) {
   const [location, setLocation] = useState(session.location ?? '')
   const [cancelReason, setCancelReason] = useState('')
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const [rescheduling, setRescheduling] = useState(false)
   // Session info starts expanded on desktop and collapsed on mobile so the roster is visible first
   const [infoOpen, setInfoOpen] = useState(() => window.matchMedia('(min-width: 768px)').matches)
 
@@ -101,9 +103,18 @@ function AttendanceDialog({ session, onClose }) {
       onClose={onClose}
       size="lg"
       title={`${session.className} · ${date(session.startsAt)}`}
-      subtitle={[`${time(session.startsAt)}–${time(session.endsAt)}`, SESSION_TYPE[session.sessionType], session.location]
-        .filter(Boolean)
-        .join(' · ')}
+      subtitle={
+        <>
+          {[`${time(session.startsAt)}–${time(session.endsAt)}`, SESSION_TYPE[session.sessionType], session.location]
+            .filter(Boolean)
+            .join(' · ')}
+          {session.rescheduledFrom && (
+            <span className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted">
+              <CalendarClock className="size-3.5" strokeWidth={1.5} /> Đã dời từ {dateTime(session.rescheduledFrom)}
+            </span>
+          )}
+        </>
+      }
       footer={
         cancelled ? (
           <Button variant="secondary" onClick={() => restoreSession.mutate(session.id, { onSuccess: onClose })}>
@@ -261,12 +272,27 @@ function AttendanceDialog({ session, onClose }) {
             </div>
           ) : (
             session.attendanceCount === 0 && (
-              <Button variant="danger-ghost" onClick={() => setConfirmCancel(true)} className="self-start">
-                Huỷ buổi học
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => setRescheduling(true)}>
+                  <CalendarClock className="size-4" strokeWidth={1.5} /> Dời giờ
+                </Button>
+                <Button variant="danger-ghost" onClick={() => setConfirmCancel(true)}>
+                  Huỷ buổi học
+                </Button>
+              </div>
             )
           )}
         </div>
+      )}
+      {rescheduling && (
+        <RescheduleSessionModal
+          session={session}
+          onClose={() => setRescheduling(false)}
+          onDone={() => {
+            setRescheduling(false)
+            onClose()
+          }}
+        />
       )}
     </Modal>
   )

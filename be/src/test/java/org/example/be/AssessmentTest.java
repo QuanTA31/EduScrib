@@ -451,7 +451,7 @@ class AssessmentTest extends IntegrationTest {
         Long teacher = createTeacher("GV quá hạn");
         LinkedTest t = linkedTest(teacher, null, "Quá hạn", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
         AttemptSessionResponse first = start(t, "Nguyễn An");
-        exec("update assessment.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?", onlyAttemptId(teacher, t.id()));
+        exec("update learning.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?", onlyAttemptId(teacher, t.id()));
 
         assertThatThrownBy(() -> start(t, "Nguyễn An"))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
@@ -464,7 +464,7 @@ class AssessmentTest extends IntegrationTest {
         Long teacher = createTeacher("GV quá hạn hai lượt");
         LinkedTest t = linkedTest(teacher, null, "Quá hạn 2", 15, null, 2, question(teacher, null, "1 + 1 = ?", "2", "3"));
         AttemptSessionResponse first = start(t, "Nguyễn An");
-        exec("update assessment.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?", onlyAttemptId(teacher, t.id()));
+        exec("update learning.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?", onlyAttemptId(teacher, t.id()));
 
         AttemptSessionResponse fresh = start(t, "Nguyễn An");
         assertThat(fresh.resumed()).isFalse();
@@ -576,7 +576,7 @@ class AssessmentTest extends IntegrationTest {
         Long teacher = createTeacher("GV đề đóng");
         LinkedTest t = linkedTest(teacher, null, "Đề đóng", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
         start(t, "Nguyễn An");
-        exec("update assessment.tests set closes_at = now() - interval '1 minute' where id = ?", t.id());
+        exec("update learning.tests set closes_at = now() - interval '1 minute' where id = ?", t.id());
         assertThatThrownBy(() -> start(t, "Nguyễn An"))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -591,14 +591,14 @@ class AssessmentTest extends IntegrationTest {
         Long teacher = createTeacher("GV không giờ");
         LinkedTest old = linkedTest(teacher, null, "Không giờ cũ", null, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
         AttemptSessionResponse stale = start(old, "Nguyễn An");
-        exec("update assessment.test_attempts set started_at = now() - interval '4 hours' where id = ?", onlyAttemptId(teacher, old.id()));
+        exec("update learning.test_attempts set started_at = now() - interval '4 hours' where id = ?", onlyAttemptId(teacher, old.id()));
         assertThatThrownBy(() -> start(old, "Nguyễn An"))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
         assertThat(takingService.result(stale.attemptToken()).status()).isEqualTo(TestAttempt.Status.GRADED);
 
         LinkedTest recent = linkedTest(teacher, null, "Không giờ mới", null, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
         start(recent, "Nguyễn An");
-        exec("update assessment.test_attempts set started_at = now() - interval '1 hour' where id = ?", onlyAttemptId(teacher, recent.id()));
+        exec("update learning.test_attempts set started_at = now() - interval '1 hour' where id = ?", onlyAttemptId(teacher, recent.id()));
         assertThat(start(recent, "Nguyễn An").resumed()).isTrue();
     }
 
@@ -753,7 +753,7 @@ class AssessmentTest extends IntegrationTest {
         Long student = createManagedStudent(teacher, "Hoàng Nam", classroom.id());
         LinkedTest test = linkedTest(teacher, classroom.id(), "Hết giờ", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
         start(test, "Hoàng Nam");
-        exec("update assessment.test_attempts set deadline_at = now() - interval '1 hour' where id = ?", onlyAttemptId(teacher, test.id()));
+        exec("update learning.test_attempts set deadline_at = now() - interval '1 hour' where id = ?", onlyAttemptId(teacher, test.id()));
 
         takingService.submitExpired();
         assertThat(matchedStudentOf(onlyAttemptId(teacher, test.id()))).isEqualTo(student);
@@ -788,7 +788,7 @@ class AssessmentTest extends IntegrationTest {
         submitAnswer(test, "Người Lạ", "2");
         Long attempt = attemptIdOf(teacher, test.id(), "Hoàng Nam");
         // created before the feature existed: clear the automatic link
-        exec("update assessment.test_attempts set matched_student_id = null, matched_by_user_id = null where id = ?", attempt);
+        exec("update learning.test_attempts set matched_student_id = null, matched_by_user_id = null where id = ?", attempt);
 
         mockMvc.perform(post("/api/v1/teacher/tests/{id}/attempts/auto-match", test.id()).header("Authorization", bearer(teacher, UserRole.TEACHER)))
                 .andExpect(status().isOk())
@@ -874,21 +874,21 @@ class AssessmentTest extends IntegrationTest {
     /** Matched student id of an attempt read straight from the table (flushes pending JPA writes first). */
     private Long matchedStudentOf(Long attemptId) {
         entityManager.flush();
-        return jdbc.sql("select matched_student_id from assessment.test_attempts where id = ?").params(attemptId)
+        return jdbc.sql("select matched_student_id from learning.test_attempts where id = ?").params(attemptId)
                 .query(Long.class).optional().orElse(null);
     }
 
     /** Id of the teacher who matched the attempt by hand, or null for an automatic (or no) match. */
     private Long matchedByOf(Long attemptId) {
         entityManager.flush();
-        return jdbc.sql("select matched_by_user_id from assessment.test_attempts where id = ?").params(attemptId)
+        return jdbc.sql("select matched_by_user_id from learning.test_attempts where id = ?").params(attemptId)
                 .query(Long.class).optional().orElse(null);
     }
 
     /** Number of active gradebook columns that hold the test in the class. */
     private long gradeColumnCount(Long testId, Long classId) {
         entityManager.flush();
-        return jdbc.sql("select count(*) from grading.grade_items where source_test_id = ? and class_id = ? and deleted_at is null")
+        return jdbc.sql("select count(*) from learning.grade_items where source_test_id = ? and class_id = ? and deleted_at is null")
                 .params(testId, classId).query(Long.class).single();
     }
 
@@ -897,6 +897,47 @@ class AssessmentTest extends IntegrationTest {
         return gradebookService.gradebook(teacher, classId).rows().stream()
                 .filter(r -> r.studentId().equals(studentId))
                 .findFirst().orElseThrow().scores().get(gradeItemId);
+    }
+
+    /** Changing an answer from B to C keeps one row whose selected_choice_id is C; grading follows C. */
+    @org.junit.jupiter.api.Test
+    void changedAnswerIsStoredAsSingleSelectedChoice() {
+        Long teacher = createTeacher("GV đổi đáp án");
+        QuestionResponse question = question(teacher, null, "2 + 2 = ?", "4", "3", "5");
+        LinkedTest test = linkedTest(teacher, null, "Đổi đáp án", 15, null, 1, question);
+        AttemptSessionResponse session = start(test, "Học viên đổi ý");
+        TakeQuestion taken = session.questions().getFirst();
+        answer(session, taken, "3");
+        answer(session, taken, "4");
+        AttemptResultResponse result = takingService.submit(session.attemptToken());
+
+        entityManager.flush();
+        Long attemptId = onlyAttemptId(teacher, test.id());
+        assertThat(jdbc.sql("select count(*) from learning.test_attempt_answers where attempt_id = ?").param(attemptId)
+                .query(Long.class).single()).isEqualTo(1L);
+        assertThat(jdbc.sql("select selected_choice_id from learning.test_attempt_answers where attempt_id = ?").param(attemptId)
+                .query(Long.class).single()).isEqualTo(choiceId(taken, "4"));
+        assertThat(result.score()).isEqualByComparingTo(result.maxScore());
+        assertThat(result.correctCount()).isEqualTo(1);
+    }
+
+    /** Per-choice statistics count each picked option once across three attempts and the answered total. */
+    @org.junit.jupiter.api.Test
+    void statsCountPickedChoicesAcrossAttempts() {
+        Long teacher = createTeacher("GV thống kê");
+        QuestionResponse question = question(teacher, null, "Thủ đô Việt Nam?", "Hà Nội", "Huế", "Đà Nẵng");
+        LinkedTest test = linkedTest(teacher, null, "Thống kê", 15, null, 1, question);
+        submitAnswer(test, "Em Một", "Hà Nội");
+        submitAnswer(test, "Em Hai", "Hà Nội");
+        submitAnswer(test, "Em Ba", "Huế");
+        entityManager.flush();
+
+        var q = testService.stats(teacher, test.id()).questions().getFirst();
+        assertThat(q.answered()).isEqualTo(3);
+        assertThat(q.correct()).isEqualTo(2);
+        assertThat(q.choices().stream().filter(c -> c.content().equals("Hà Nội")).findFirst().orElseThrow().count()).isEqualTo(2);
+        assertThat(q.choices().stream().filter(c -> c.content().equals("Huế")).findFirst().orElseThrow().count()).isEqualTo(1);
+        assertThat(q.choices().stream().filter(c -> c.content().equals("Đà Nẵng")).findFirst().orElseThrow().count()).isZero();
     }
 
     /** Test link handle: test id and the raw link token taken from the share URL. */
@@ -1208,7 +1249,7 @@ class AssessmentTest extends IntegrationTest {
         enrollAccount(teacher, student[1], classroom.id());
         TestDetailResponse test = classTest(teacher, classroom.id(), "Quá hạn 1 lượt", 1, Test.ScorePolicy.HIGHEST, threeQuestions(teacher));
         takingService.startForStudent(student[0], test.summary().id());
-        exec("update assessment.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?",
+        exec("update learning.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?",
                 onlyAttemptId(teacher, test.summary().id()));
 
         StudentTestResponse row = rowOf(takingService.studentTests(student[0]), test.summary().id());
@@ -1227,7 +1268,7 @@ class AssessmentTest extends IntegrationTest {
         enrollAccount(teacher, student[1], classroom.id());
         TestDetailResponse test = classTest(teacher, classroom.id(), "Quá hạn 2 lượt", 2, Test.ScorePolicy.HIGHEST, threeQuestions(teacher));
         AttemptSessionResponse first = takingService.startForStudent(student[0], test.summary().id());
-        exec("update assessment.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?",
+        exec("update learning.test_attempts set deadline_at = now() - interval '5 minutes' where id = ?",
                 onlyAttemptId(teacher, test.summary().id()));
 
         StudentTestResponse row = rowOf(takingService.studentTests(student[0]), test.summary().id());

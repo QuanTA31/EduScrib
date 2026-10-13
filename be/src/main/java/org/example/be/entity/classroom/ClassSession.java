@@ -69,6 +69,10 @@ public class ClassSession extends BaseEntity {
     @Column(name = "cancelled_by_class_status", nullable = false)
     private boolean cancelledByClassStatus;
 
+    /** Original start of a weekly-slot session moved to another time; null when never moved. */
+    @Column(name = "rescheduled_from")
+    private Instant rescheduledFrom;
+
     /** Room of this session; null means the class location. */
     @Column(length = 200)
     private String location;

@@ -14,7 +14,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @Entity
-@Table(schema = "profile", name = "teacher_profiles")
+@Table(schema = "identity", name = "teacher_profiles")
 public class TeacherProfile {
 
     /** Same value as identity.users.id of the teacher. */

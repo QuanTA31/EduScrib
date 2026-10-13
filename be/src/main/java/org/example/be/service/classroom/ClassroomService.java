@@ -5,18 +5,17 @@ import org.example.be.dto.classroom.ClassroomDtos.ClassDetailResponse;
 import org.example.be.dto.classroom.ClassroomDtos.ClassRequest;
 import org.example.be.dto.classroom.ClassroomDtos.ClassSummaryResponse;
 import org.example.be.dto.classroom.ClassroomDtos.JoinCodeResponse;
+import org.example.be.dto.classroom.ClassroomDtos.ScheduleConflictResponse;
 import org.example.be.dto.classroom.ClassroomDtos.ScheduleUpdateRequest;
 import org.example.be.dto.classroom.ClassroomDtos.WeeklySlotRequest;
 import org.example.be.dto.classroom.ClassroomDtos.WeeklySlotResponse;
 import org.example.be.entity.classroom.ClassEnrollment;
-import org.example.be.entity.classroom.ClassJoinCode;
 import org.example.be.entity.classroom.ClassSession;
 import org.example.be.entity.classroom.ClassStatus;
 import org.example.be.entity.classroom.ClassWeeklySchedule;
 import org.example.be.entity.classroom.Classroom;
 import org.example.be.entity.classroom.Subject;
 import org.example.be.repository.classroom.ClassEnrollmentRepository;
-import org.example.be.repository.classroom.ClassJoinCodeRepository;
 import org.example.be.repository.classroom.ClassSessionRepository;
 import org.example.be.repository.classroom.ClassWeeklyScheduleRepository;
 import org.example.be.repository.classroom.ClassroomRepository;
@@ -54,7 +53,6 @@ public class ClassroomService {
     private final ClassSessionRepository sessionRepository;
     private final SessionAttendanceRepository attendanceRepository;
     private final ClassEnrollmentRepository enrollmentRepository;
-    private final ClassJoinCodeRepository joinCodeRepository;
     private final ClassroomAccess access;
     private final SessionGenerator sessionGenerator;
     private final TuitionPolicyService tuitionPolicyService;
@@ -83,8 +81,6 @@ public class ClassroomService {
         sessionRepository.findNextScheduledStarts(ids, Instant.now()).forEach(r -> nextSessions.put((Long) r[0], (Instant) r[1]));
         Map<Long, Long> studentCounts = new HashMap<>();
         enrollmentRepository.countByClassIds(ids, ClassEnrollment.Status.ACTIVE).forEach(r -> studentCounts.put((Long) r[0], (Long) r[1]));
-        Map<Long, String> joinCodes = new HashMap<>();
-        joinCodeRepository.findByClassIdInAndActiveTrue(ids).forEach(j -> joinCodes.put(j.getClassId(), j.getJoinCode()));
         Map<Long, List<WeeklySlotResponse>> slots = currentSlots(ids);
         return classes.stream().map(c -> {
             ClassTuitionPolicy policy = policies.get(c.getId());
@@ -95,7 +91,7 @@ public class ClassroomService {
                     studentCounts.getOrDefault(c.getId(), 0L), c.getCapacity(), slots.getOrDefault(c.getId(), List.of()),
                     nextSessions.get(c.getId()),
                     policy != null ? policy.getFeeModel().name() : null, policy != null ? policy.getFeeAmount() : null,
-                    joinCodes.get(c.getId()), c.getLocation(), sessions[0], sessions[1], tuition[0], tuition[1]);
+                    c.getJoinCode(), c.getLocation(), sessions[0], sessions[1], tuition[0], tuition[1]);
         }).toList();
     }
 
@@ -172,7 +168,7 @@ public class ClassroomService {
             scheduleRepository.save(newSlot(classroom, slot, request.startDate()));
         }
         tuitionPolicyService.setPolicy(teacherId, classroom.getId(), classroom.getStartDate(), request.tuitionPolicy());
-        createJoinCode(classroom.getId());
+        classroom.setJoinCode(newJoinCode());
         sessionGenerator.generate(classroom);
         return toDetail(classroom);
     }
@@ -275,23 +271,18 @@ public class ClassroomService {
     }
 
     /**
-     * Toggles accepting join requests when {@code accepting} is set; otherwise deactivates the current join code and
-     * issues a new one.
+     * Toggles accepting join requests when {@code accepting} is set (the code stays the same); otherwise replaces the
+     * join code with a new one, so the old code stops working.
      */
     @Transactional
     public JoinCodeResponse rotateJoinCode(Long teacherId, Long classId, Boolean accepting) {
         Classroom classroom = access.requireClass(teacherId, classId);
         if (accepting != null) {
             classroom.setAcceptingJoinRequests(accepting);
-            return new JoinCodeResponse(joinCodeRepository.findByClassIdAndActiveTrue(classId)
-                    .map(ClassJoinCode::getJoinCode).orElse(null), classroom.isAcceptingJoinRequests());
+            return new JoinCodeResponse(classroom.getJoinCode(), classroom.isAcceptingJoinRequests());
         }
-        joinCodeRepository.findByClassIdAndActiveTrue(classId).ifPresent(code -> {
-            code.setActive(false);
-            code.setDeactivatedAt(Instant.now());
-            joinCodeRepository.flush();
-        });
-        return new JoinCodeResponse(createJoinCode(classId), classroom.isAcceptingJoinRequests());
+        classroom.setJoinCode(newJoinCode());
+        return new JoinCodeResponse(classroom.getJoinCode(), classroom.isAcceptingJoinRequests());
     }
 
     /** Names of the teacher's subjects. */
@@ -368,16 +359,12 @@ public class ClassroomService {
         sessionRepository.flush();
     }
 
-    /** Issues a new unique 6-character join code for the class. */
-    private String createJoinCode(Long classId) {
+    /** A new 6-character join code not used by any class (the caller stores it on the class). */
+    private String newJoinCode() {
         String code;
         do {
             code = SecureTokens.readableCode(6);
-        } while (joinCodeRepository.existsByJoinCode(code));
-        ClassJoinCode joinCode = new ClassJoinCode();
-        joinCode.setClassId(classId);
-        joinCode.setJoinCode(code);
-        joinCodeRepository.save(joinCode);
+        } while (classroomRepository.existsByJoinCode(code));
         return code;
     }
 
@@ -455,10 +442,32 @@ public class ClassroomService {
                 c.getStartDate(), c.getEndDate(), c.getInternalDescription(), c.getPublicDescription(),
                 c.getCapacity(), c.getDefaultMeetingUrl(), c.isListedPublicly(), c.isShowsFeePublicly(),
                 c.isAcceptingJoinRequests(),
-                joinCodeRepository.findByClassIdAndActiveTrue(c.getId()).map(ClassJoinCode::getJoinCode).orElse(null),
+                c.getJoinCode(),
                 enrollmentRepository.countByClassIdAndEnrollmentStatusAndDeletedAtIsNull(c.getId(), ClassEnrollment.Status.ACTIVE),
                 currentSlots(c.getId()),
                 TuitionPolicyService.toResponse(tuitionPolicyService.currentPolicy(c.getId()).orElse(null)),
-                c.getLocation());
+                c.getLocation(), scheduleConflicts(c));
+    }
+
+    /**
+     * Other classes of the same teacher with non-cancelled sessions overlapping this class's upcoming non-cancelled
+     * sessions, grouped per class (warning only; never crosses tenants because both sides filter by the class's teacher).
+     */
+    private List<ScheduleConflictResponse> scheduleConflicts(Classroom c) {
+        sessionRepository.flush();
+        return jdbc.sql("""
+                        select o.class_id, cl.class_name, count(distinct a.id) as n, min(a.starts_at) as first_at
+                        from classroom.class_sessions a
+                        join classroom.class_sessions o on o.teacher_id = a.teacher_id and o.class_id <> a.class_id
+                             and o.deleted_at is null and o.session_status <> 'CANCELLED'
+                             and o.starts_at < a.ends_at and o.ends_at > a.starts_at
+                        join classroom.classes cl on cl.id = o.class_id and cl.deleted_at is null
+                        where a.class_id = ? and a.teacher_id = ? and a.deleted_at is null
+                          and a.session_status <> 'CANCELLED' and a.starts_at >= now()
+                        group by o.class_id, cl.class_name order by first_at
+                        """).params(c.getId(), c.getTeacherId())
+                .query((rs, i) -> new ScheduleConflictResponse(rs.getLong("class_id"), rs.getString("class_name"),
+                        rs.getInt("n"), rs.getTimestamp("first_at").toInstant()))
+                .list();
     }
 }

@@ -68,8 +68,8 @@ public class QuestionMapper {
                         select tq.question_id, count(distinct tq.test_id) as tests,
                                count(ans.id) filter (where ans.is_correct is not null) as answered,
                                count(ans.id) filter (where ans.is_correct) as correct
-                        from assessment.test_questions tq
-                        left join assessment.test_attempt_answers ans on ans.test_question_id = tq.id
+                        from learning.test_questions tq
+                        left join learning.test_attempt_answers ans on ans.test_question_id = tq.id
                         where tq.question_id in (:ids)
                         group by tq.question_id
                         """).param("ids", ids)

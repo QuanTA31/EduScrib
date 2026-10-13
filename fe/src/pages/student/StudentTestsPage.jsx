@@ -11,6 +11,8 @@ import Modal from '../../components/ui/Modal.jsx'
 import { EmptyState, QueryState, SkeletonRows } from '../../components/ui/Feedback.jsx'
 import { RevealGroup, RevealItem } from '../../components/ui/Reveal.jsx'
 import ResultView from '../../features/test-taking/ResultView.jsx'
+import { useStudentClasses } from '../../features/student/api.js'
+import NoClassState from '../../features/student/components/NoClassState.jsx'
 import { useStudentAttemptResult, useStudentTests } from '../../features/test-taking/api.js'
 import { ATTEMPT_STATUS } from '../../lib/labels.js'
 import { dateTime, points } from '../../lib/format.js'
@@ -105,6 +107,7 @@ export default function StudentTestsPage() {
   const [filter, setFilter] = useState('')
   const [now] = useState(() => Date.now())
   const classes = usePortalClasses()
+  const noClass = useStudentClasses().data?.length === 0
   return (
     <>
       <PageHeader
@@ -116,6 +119,7 @@ export default function StudentTestsPage() {
       />
       <QueryState query={tests}>
         {(all) => {
+          if (all.length === 0 && noClass) return <NoClassState framed />
           const list = all.filter((t) => matchPortalFilter(t, filter, classes))
           const count = (g) => list.filter((t) => group(t, now) === g).length
           const activeTab = tab === 'missed' && count('missed') === 0 ? 'todo' : tab

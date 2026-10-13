@@ -4,8 +4,10 @@ import org.example.be.entity.finance.TuitionInvoice;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -81,4 +83,18 @@ public interface TuitionInvoiceRepository extends JpaRepository<TuitionInvoice, 
                                       org.example.be.entity.finance.TuitionInvoice.Status.PARTIALLY_PAID)
             """)
     List<TuitionInvoice> findOpenWithDueDate();
+
+    /** Records that the before-due reminder of the invoice was sent (reminder job; the job's invoice is detached). */
+    @Modifying(flushAutomatically = true)
+    @Query("update TuitionInvoice i set i.beforeDueRemindedAt = :now where i.id = :id")
+    int markBeforeDueReminded(Long id, Instant now);
+
+    /** Counts one more overdue reminder of the invoice and stamps its time (reminder job). */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update TuitionInvoice i
+            set i.overdueReminderCount = i.overdueReminderCount + 1, i.lastOverdueRemindedAt = :now
+            where i.id = :id
+            """)
+    int markOverdueReminded(Long id, Instant now);
 }

@@ -116,7 +116,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Features added for the Stitch screens (migration V5). */
+/** Features added for the Stitch screens (V5 milestone, before the 2026-10-13 migration squash). */
 class ScreenFeaturesTest extends IntegrationTest {
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -466,7 +466,7 @@ class ScreenFeaturesTest extends IntegrationTest {
         assertThat(rows.get(s2).finalScore()).isEqualByComparingTo("7.3");
         assertThat(rows.get(s2).passed()).isFalse();
         entityManager.flush();
-        BigDecimal viewScore = jdbc.sql("select final_score from grading.enrollment_final_grades_view where enrollment_id = ?")
+        BigDecimal viewScore = jdbc.sql("select final_score from learning.enrollment_final_grades_view where enrollment_id = ?")
                 .param(enrollments.get(s2)).query(BigDecimal.class).single();
         assertThat(viewScore).isEqualByComparingTo("7.3");
 
@@ -509,7 +509,7 @@ class ScreenFeaturesTest extends IntegrationTest {
         entityManager.flush();
         materialService.fileForStudent(student[0], text.id());
         materialService.recordStudentAccess(text.id(), false);
-        Integer downloads = jdbc.sql("select download_count from material.materials where id = ?").param(text.id())
+        Integer downloads = jdbc.sql("select download_count from learning.materials where id = ?").param(text.id())
                 .query(Integer.class).single();
         assertThat(downloads).isEqualTo(1);
     }
@@ -584,7 +584,7 @@ class ScreenFeaturesTest extends IntegrationTest {
                 null, null, null, "quang lọc")).startsWith('P', 'K');
 
         assertThat(monthlyReportJob.prepareDrafts(lastMonth)).isGreaterThanOrEqualTo(1);
-        Long notices = jdbc.sql("select count(*) from notification.in_app_notifications where recipient_user_id = ? and notification_type = 'MONTHLY_REPORTS_DRAFTED'")
+        Long notices = jdbc.sql("select count(*) from platform.in_app_notifications where recipient_user_id = ? and notification_type = 'MONTHLY_REPORTS_DRAFTED'")
                 .param(teacher).query(Long.class).single();
         assertThat(notices).isEqualTo(1);
     }
@@ -629,7 +629,7 @@ class ScreenFeaturesTest extends IntegrationTest {
     /** Stored phone number of the enquiry with the given contact name. */
     private String storedPhone(String contactName) {
         entityManager.flush();
-        return jdbc.sql("select phone_number from portfolio.enrollment_leads where contact_name = ?")
+        return jdbc.sql("select phone_number from classroom.enrollment_leads where contact_name = ?")
                 .param(contactName).query(String.class).single();
     }
 
@@ -708,7 +708,7 @@ class ScreenFeaturesTest extends IntegrationTest {
                         .content(leadBody("Lead Không Lớp", "0912345678", null, null)))
                 .andExpect(status().isOk());
         entityManager.flush();
-        Long withClass = jdbc.sql("select count(*) from portfolio.enrollment_leads where contact_name = ? and class_id is not null")
+        Long withClass = jdbc.sql("select count(*) from classroom.enrollment_leads where contact_name = ? and class_id is not null")
                 .param("Lead Không Lớp").query(Long.class).single();
         assertThat(withClass).isZero();
     }
@@ -728,7 +728,7 @@ class ScreenFeaturesTest extends IntegrationTest {
                         .content(leadBody("Lead Lạc Lớp", "0912345678", null, classOfB.id())))
                 .andExpect(status().isOk());
         entityManager.flush();
-        List<Long> withClass = jdbc.sql("select count(*) from portfolio.enrollment_leads where contact_name = ? and class_id is not null")
+        List<Long> withClass = jdbc.sql("select count(*) from classroom.enrollment_leads where contact_name = ? and class_id is not null")
                 .param("Lead Lạc Lớp").query(Long.class).list();
         assertThat(withClass).containsOnly(0L);
         mockMvc.perform(get("/api/v1/teacher/leads").header("Authorization", bearer(teacherB, UserRole.TEACHER)))
@@ -742,5 +742,95 @@ class ScreenFeaturesTest extends IntegrationTest {
         mockMvc.perform(post("/api/v1/public/teachers/khong-ton-tai/leads").contentType(MediaType.APPLICATION_JSON)
                         .content(leadBody("Lead Ma", "0912345678", null, null)))
                 .andExpect(status().isNotFound());
+    }
+
+    // ----- student portal attendance: teacher name and consistent overview (fix 16) -----
+
+    /** Marks the first past session of the class PRESENT for the enrollment and returns its id. */
+    private Long markFirstPastSession(Long teacher, Long classId, Long enrollmentId) {
+        SessionResponse past = sessionService.classSessions(teacher, classId).stream()
+                .filter(s -> s.endsAt().isBefore(Instant.now())).findFirst().orElseThrow();
+        sessionService.markAttendance(teacher, past.id(), new MarkAttendanceRequest(List.of(
+                new AttendanceItem(enrollmentId, SessionAttendance.Status.PRESENT, null))));
+        return past.id();
+    }
+
+    /** Each attendance history row carries the name of the teacher who owns that class. */
+    @org.junit.jupiter.api.Test
+    void attendanceHistoryRowsCarryTheTeacherName() {
+        Long teacher1 = createTeacher("Thầy Một");
+        Long teacher2 = createTeacher("Cô Hai");
+        LocalDate start = sixWeeksAgoMonday();
+        ClassDetailResponse c1 = createClass(teacher1, "Lớp một", FeeModel.PER_SESSION, 100_000, start);
+        ClassDetailResponse c2 = createClass(teacher2, "Lớp hai", FeeModel.PER_SESSION, 100_000, start);
+        Long[] student = createStudentAccount("Học viên hai thầy");
+        enrollAccount(teacher1, student[1], c1.id(), start);
+        enrollAccount(teacher2, student[1], c2.id(), start);
+        markFirstPastSession(teacher1, c1.id(), teacherStudentService.roster(teacher1, c1.id()).getFirst().enrollmentId());
+        markFirstPastSession(teacher2, c2.id(), teacherStudentService.roster(teacher2, c2.id()).getFirst().enrollmentId());
+        entityManager.flush();
+        StudentAttendanceResponse mine = portalService.attendance(student[0], null);
+        assertThat(mine.history()).hasSize(2);
+        assertThat(mine.history()).filteredOn(r -> r.classId().equals(c1.id())).singleElement()
+                .satisfies(r -> assertThat(r.teacherName()).isEqualTo("Thầy Một"));
+        assertThat(mine.history()).filteredOn(r -> r.classId().equals(c2.id())).singleElement()
+                .satisfies(r -> assertThat(r.teacherName()).isEqualTo("Cô Hai"));
+    }
+
+    /** The overview attendance numbers match the attendance page even when a marked session was cancelled afterwards. */
+    @org.junit.jupiter.api.Test
+    void overviewAttendanceMatchesAttendancePageAfterASessionIsCancelled() {
+        Long teacher = createTeacher("Giáo viên");
+        LocalDate start = sixWeeksAgoMonday();
+        ClassDetailResponse classroom = createClass(teacher, "Lớp khớp số", FeeModel.PER_SESSION, 100_000, start);
+        Long[] student = createStudentAccount("Học viên khớp");
+        enrollAccount(teacher, student[1], classroom.id(), start);
+        Long enrollmentId = teacherStudentService.roster(teacher, classroom.id()).getFirst().enrollmentId();
+        List<SessionResponse> past = sessionService.classSessions(teacher, classroom.id()).stream()
+                .filter(s -> s.endsAt().isBefore(Instant.now())).limit(3).toList();
+        for (SessionResponse s : past) {
+            sessionService.markAttendance(teacher, s.id(), new MarkAttendanceRequest(List.of(
+                    new AttendanceItem(enrollmentId, SessionAttendance.Status.PRESENT, null))));
+        }
+        entityManager.flush();
+        jdbc.sql("update classroom.class_sessions set session_status = 'CANCELLED' where id = ?").param(past.getFirst().id()).update();
+        entityManager.clear();
+
+        StudentAttendanceResponse attendance = portalService.attendance(student[0], null);
+        var overview = portalService.overview(student[0]);
+        assertThat(attendance.history()).hasSize(2);
+        assertThat(overview.attendedSessions()).isEqualTo(attendance.present() + attendance.late()).isEqualTo(2);
+        assertThat(overview.totalMarkedSessions()).isEqualTo(attendance.history().size());
+    }
+
+    /** A student sees none of another student's attendance; a student without classes gets empty numbers. */
+    @org.junit.jupiter.api.Test
+    void attendanceIsIsolatedAndEmptyForStudentWithoutClasses() throws Exception {
+        Long teacher = createTeacher("Giáo viên");
+        LocalDate start = sixWeeksAgoMonday();
+        ClassDetailResponse classroom = createClass(teacher, "Lớp riêng", FeeModel.PER_SESSION, 100_000, start);
+        Long[] a = createStudentAccount("Học viên A");
+        enrollAccount(teacher, a[1], classroom.id(), start);
+        markFirstPastSession(teacher, classroom.id(), teacherStudentService.roster(teacher, classroom.id()).getFirst().enrollmentId());
+        entityManager.flush();
+        Long[] b = createStudentAccount("Học viên B");
+        mockMvc.perform(get("/api/v1/student/attendance").header("Authorization", bearer(b[0], UserRole.STUDENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.history.length()").value(0))
+                .andExpect(jsonPath("$.present").value(0));
+        mockMvc.perform(get("/api/v1/student/overview").header("Authorization", bearer(b[0], UserRole.STUDENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attendedSessions").value(0))
+                .andExpect(jsonPath("$.totalMarkedSessions").value(0));
+        mockMvc.perform(get("/api/v1/student/attendance").header("Authorization", bearer(a[0], UserRole.STUDENT)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.history.length()").value(1));
+    }
+
+    /** A teacher token cannot call the student attendance endpoint. */
+    @org.junit.jupiter.api.Test
+    void teacherCannotCallStudentAttendance() throws Exception {
+        Long teacher = createTeacher("Giáo viên");
+        mockMvc.perform(get("/api/v1/student/attendance").header("Authorization", bearer(teacher, UserRole.TEACHER)))
+                .andExpect(status().isForbidden());
     }
 }

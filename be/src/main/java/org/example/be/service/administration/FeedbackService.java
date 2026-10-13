@@ -147,9 +147,9 @@ public class FeedbackService {
     /** Counts per type and status, per month for 6 months (by type) and the 8 pages reported most (open + closed). */
     @Transactional(readOnly = true)
     public FeedbackStatsResponse stats() {
-        List<FeedbackCount> byType = counts("select feedback_type as k, count(*) as n from administration.user_feedback "
+        List<FeedbackCount> byType = counts("select feedback_type as k, count(*) as n from platform.user_feedback "
                 + "where duplicate_of_feedback_id is null group by feedback_type order by n desc");
-        List<FeedbackCount> byStatus = counts("select feedback_status as k, count(*) as n from administration.user_feedback "
+        List<FeedbackCount> byStatus = counts("select feedback_status as k, count(*) as n from platform.user_feedback "
                 + "where duplicate_of_feedback_id is null group by feedback_status order by n desc");
         List<Map<String, Object>> byMonth = jdbc.sql("""
                         select to_char(m.month, 'YYYY-MM') as month,
@@ -158,7 +158,7 @@ public class FeedbackService {
                                count(f.id) filter (where f.feedback_type = 'QUESTION') as question
                         from generate_series(date_trunc('month', now() at time zone 'Asia/Ho_Chi_Minh') - interval '5 months',
                                              date_trunc('month', now() at time zone 'Asia/Ho_Chi_Minh'), interval '1 month') as m(month)
-                        left join administration.user_feedback f
+                        left join platform.user_feedback f
                                on date_trunc('month', f.created_at at time zone 'Asia/Ho_Chi_Minh') = m.month
                               and f.duplicate_of_feedback_id is null
                         group by m.month order by m.month
@@ -166,7 +166,7 @@ public class FeedbackService {
         // Group by path: drop the query string and numeric ids so /app/classes/12 and /app/classes/7 count together
         List<FeedbackCount> topPages = counts("""
                 select regexp_replace(split_part(page_url, '?', 1), '/[0-9]+', '/:id', 'g') as k, count(*) as n
-                from administration.user_feedback where page_url is not null and page_url <> ''
+                from platform.user_feedback where page_url is not null and page_url <> ''
                 group by 1 order by n desc limit 8
                 """);
         long total = byStatus.stream().mapToLong(FeedbackCount::count).sum();
@@ -196,7 +196,7 @@ public class FeedbackService {
         }
         StoredFile file = storageService.store(userId, StoredFile.Purpose.FEEDBACK_SCREENSHOT,
                 fileName == null || fileName.isBlank() ? "anh-chup.png" : fileName, contentType.toLowerCase(), content, null);
-        jdbc.sql("insert into administration.user_feedback_attachments (feedback_id, file_id) values (?, ?)")
+        jdbc.sql("insert into platform.user_feedback_attachments (feedback_id, file_id) values (?, ?)")
                 .params(feedbackId, file.getId()).update();
         return file.getId();
     }
@@ -242,8 +242,8 @@ public class FeedbackService {
         }
         Map<Long, List<Long>> result = new java.util.HashMap<>();
         jdbc.sql("""
-                        select a.feedback_id, a.file_id from administration.user_feedback_attachments a
-                        join common.stored_files f on f.id = a.file_id and f.deleted_at is null
+                        select a.feedback_id, a.file_id from platform.user_feedback_attachments a
+                        join platform.stored_files f on f.id = a.file_id and f.deleted_at is null
                         where a.feedback_id in (:ids) order by a.file_id
                         """).param("ids", feedbackIds)
                 .query(rs -> {
@@ -295,7 +295,7 @@ public class FeedbackService {
         Map<Long, Long> duplicates = new java.util.HashMap<>();
         if (includeAdminNote && !ids.isEmpty()) {
             jdbc.sql("""
-                            select duplicate_of_feedback_id as id, count(*) as n from administration.user_feedback
+                            select duplicate_of_feedback_id as id, count(*) as n from platform.user_feedback
                             where duplicate_of_feedback_id in (:ids) group by duplicate_of_feedback_id
                             """).param("ids", ids)
                     .query(rs -> {

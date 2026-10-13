@@ -19,7 +19,7 @@ import java.util.Map;
 /**
  * Plan quotas shared by every "add something" path: active students, open classes and storage (plan bytes + storage
  * add-ons in force). Exceeding a quota after a downgrade or expiry keeps all data; only new records are blocked.
- * Storage used is always recomputed from {@code common.stored_files}; {@code teacher_profiles.storage_used_bytes} is
+ * Storage used is always recomputed from {@code platform.stored_files}; {@code teacher_profiles.storage_used_bytes} is
  * only a cache refreshed here.
  */
 @Service
@@ -54,7 +54,7 @@ public class PlanQuotaService {
             return;
         }
         entityManager.flush();
-        long count = jdbc.sql("select count(*) from profile.teacher_students where teacher_id = ? and relationship_status = 'ACTIVE'")
+        long count = jdbc.sql("select count(*) from identity.teacher_students where teacher_id = ? and relationship_status = 'ACTIVE'")
                 .param(teacherId).query(Long.class).single();
         if (count >= max) {
             throw ApiException.badRequest("Gói hiện tại chỉ cho phép tối đa " + max + " học viên đang học (đang có " + count
@@ -119,8 +119,8 @@ public class PlanQuotaService {
     public void refreshStorageUsage(Long teacherId) {
         entityManager.flush();
         jdbc.sql("""
-                        update profile.teacher_profiles set storage_used_bytes = coalesce((
-                          select sum(f.size_bytes) from common.stored_files f
+                        update identity.teacher_profiles set storage_used_bytes = coalesce((
+                          select sum(f.size_bytes) from platform.stored_files f
                           where f.owner_user_id = :teacherId and f.deleted_at is null and f.file_purpose in (:purposes)), 0)
                         where user_id = :teacherId
                         """).param("teacherId", teacherId).param("purposes", QUOTA_FILE_PURPOSES).update();
@@ -130,7 +130,7 @@ public class PlanQuotaService {
     @Transactional(readOnly = true)
     public long storageUsed(Long teacherId) {
         return jdbc.sql("""
-                        select coalesce(sum(size_bytes), 0) from common.stored_files
+                        select coalesce(sum(size_bytes), 0) from platform.stored_files
                         where owner_user_id = :teacherId and deleted_at is null and file_purpose in (:purposes)
                         """).param("teacherId", teacherId).param("purposes", QUOTA_FILE_PURPOSES).query(Long.class).single();
     }
@@ -160,7 +160,7 @@ public class PlanQuotaService {
                     limits.put(rs.getString("limit_code"), (Long) rs.getObject("limit_value"));
                 });
         Map<String, Object> counts = jdbc.sql("""
-                        select (select count(*) from profile.teacher_students
+                        select (select count(*) from identity.teacher_students
                                 where teacher_id = ? and relationship_status = 'ACTIVE') as students,
                                (select count(*) from classroom.classes
                                 where teacher_id = ? and class_status in ('ACTIVE', 'PAUSED') and deleted_at is null) as classes
@@ -169,7 +169,7 @@ public class PlanQuotaService {
                         select coalesce(sum(size_bytes) filter (where file_purpose = 'MATERIAL'), 0) as material,
                                coalesce(sum(size_bytes) filter (where file_purpose = 'REPORT_TEMPLATE'), 0) as template,
                                coalesce(sum(size_bytes) filter (where file_purpose in ('TEACHER_AVATAR', 'TEACHER_COVER')), 0) as images
-                        from common.stored_files
+                        from platform.stored_files
                         where owner_user_id = :teacherId and deleted_at is null and file_purpose in (:purposes)
                         """).param("teacherId", teacherId).param("purposes", QUOTA_FILE_PURPOSES).query().singleRow();
         List<TeacherStorageAddonResponse> addons = storageAddonService.activeAddons(teacherId);
@@ -207,7 +207,7 @@ public class PlanQuotaService {
 
     /** Locks the teacher's profile row until the end of the caller's transaction (serialises count-then-insert). */
     private void lockTeacher(Long teacherId) {
-        jdbc.sql("select user_id from profile.teacher_profiles where user_id = ? for update").param(teacherId)
+        jdbc.sql("select user_id from identity.teacher_profiles where user_id = ? for update").param(teacherId)
                 .query(Long.class).optional();
     }
 
