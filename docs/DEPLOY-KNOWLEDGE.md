@@ -111,7 +111,7 @@ Ngày 2026-10-13 các migration V1–V17 được gộp thành baseline mới V1
    ```bash
    docker compose exec db psql -U eduscrib -d postgres -c "DROP DATABASE eduscrib WITH (FORCE);" -c "CREATE DATABASE eduscrib OWNER eduscrib;"
    ```
-4. Xoá tệp cũ trong volume `eduscrib_storage` (tệp mồ côi khi DB mới — metadata trong `platform.stored_files` đã mất), vd. `docker compose run --rm --no-deps --entrypoint sh be -c 'rm -rf /data/storage/*'` (volume `storage` mount ở `/data/storage` của `be`).
+4. Xoá tệp cũ trong volume `eduscrib_storage` (tệp mồ côi khi DB mới — metadata trong `platform.stored_files` đã mất), dùng image `postgres:16-alpine` có sẵn trên VM: `docker run --rm -v eduscrib_storage:/data --entrypoint sh postgres:16-alpine -c 'rm -rf /data/* && ls -la /data'` (tên volume kiểm bằng `docker volume ls | grep storage`). Đừng dùng `docker compose run ... be`: nó kéo image `be` từ GHCR mà VM chỉ đăng nhập GHCR trong lúc workflow chạy → `unauthorized`.
 5. Deploy image mới qua GitHub Actions (Run workflow) — Flyway chạy V1–V8 (log "Successfully applied 8 migrations"), `AdminBootstrap` tạo lại admin từ `.env`, `PlanDefaultsBootstrap` seed giá/giới hạn/tính năng 4 gói.
 6. Đăng nhập admin, đổi mật khẩu, bật lại 2FA; giáo viên (nếu có) đăng ký lại và kết nối lại PayOS.
 
@@ -168,6 +168,7 @@ DBeaver tự mở tunnel (không cần cửa sổ PowerShell): tab SSH → Use S
 | `bind: Address already in use` | Đổi cổng 5433 sang 5434 ở cả lệnh `ssh -L` và DBeaver |
 | `password authentication failed` | Nhầm cặp user/mật khẩu (`eduscrib` ↔ `DB_PASSWORD`, `viewer` ↔ mật khẩu riêng) |
 | `be` không khởi động, log Flyway "Validate failed" / "Detected applied migration not resolved locally" | DB còn lịch sử migration cũ (trước baseline 2026-10-13) → làm mục 8 "Reset DB khi đổi baseline" |
+| `docker compose run/pull ... be` trên VM báo `error from registry: unauthorized` | VM chỉ đăng nhập GHCR trong lúc workflow deploy chạy (xong là logout) → không kéo image bằng tay; việc cần image thì dùng image đã có sẵn (vd. `postgres:16-alpine`) hoặc chạy qua workflow |
 | Repo GitHub đã đổi tên | Remote hiện là `https://github.com/QuanTA31/EduScrib.git`; tên image GHCR lấy từ chủ repo (`ghcr.io/quanta31/...`) nên không đổi |
 
 ## 11. Vận hành
