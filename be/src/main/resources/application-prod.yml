@@ -1,0 +1,11 @@
+# Production. Chạy với `--spring.profiles.active=prod` (hoặc SPRING_PROFILES_ACTIVE=prod).
+# Secret và địa chỉ thật đặt trong config/application.yml cạnh file .jar hoặc qua biến môi trường —
+# không đặt ở đây. Không có giá trị mặc định cho JWT_SECRET / mật khẩu: thiếu thì app không khởi động.
+eduscrib:
+  dev-data:
+    # Không bao giờ seed dữ liệu demo trên production
+    enabled: false
+
+logging:
+  level:
+    org.example.be: INFO

@@ -1,0 +1,28 @@
+# DOMAIN comes from the compose environment: a real domain (automatic Let's Encrypt HTTPS)
+# or "localhost" (Caddy's local certificate) when testing the stack on a dev machine.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Same origin as the SPA: the refresh cookie is SameSite=Strict, so no CORS is needed
+	handle /api/* {
+		reverse_proxy be:8080
+	}
+
+	handle {
+		root * /srv
+		# Client-side routes (/app/..., /learn/..., /t/:slug) fall back to index.html
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Vite fingerprints everything under /assets; index.html must always be revalidated
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@html path / /index.html
+	header @html Cache-Control "no-cache"
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}

@@ -1,0 +1,87 @@
+# EduScrib production stack: web (Caddy + React build, HTTPS) -> be (Spring Boot) -> db (PostgreSQL).
+# Lives on the server as /opt/eduscrib/docker-compose.yml next to a .env file (template: .env.example).
+# Only `web` is reachable from the internet; `be` and `db` stay on the internal compose network.
+name: eduscrib
+
+services:
+  web:
+    image: ${IMAGE_PREFIX}/eduscrib-web:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data      # Let's Encrypt certificates: keep, or issuance limits can lock you out
+      - caddy_config:/config
+    depends_on:
+      be:
+        condition: service_healthy
+
+  be:
+    image: ${IMAGE_PREFIX}/eduscrib-be:${TAG:-latest}
+    restart: unless-stopped
+    mem_limit: 1536m
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      # Caddy terminates TLS and forwards X-Forwarded-* headers
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      DB_URL: jdbc:postgresql://db:5432/eduscrib
+      DB_USERNAME: eduscrib
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD}
+      APP_URL: ${APP_URL}
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_HOST: ${MAIL_HOST:-localhost}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@eduscrib.vn}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      BILLING_BANK_BIN: ${BILLING_BANK_BIN:-}
+      BILLING_BANK_NAME: ${BILLING_BANK_NAME:-}
+      BILLING_ACCOUNT_NUMBER: ${BILLING_ACCOUNT_NUMBER:-}
+      BILLING_ACCOUNT_HOLDER: ${BILLING_ACCOUNT_HOLDER:-}
+      PAYOS_CLIENT_ID: ${PAYOS_CLIENT_ID:-}
+      PAYOS_API_KEY: ${PAYOS_API_KEY:-}
+      PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:-}
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # Plain TCP probe: the image has no curl/wget; Flyway runs before the port opens
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: eduscrib
+      POSTGRES_USER: eduscrib
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eduscrib -d eduscrib"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+  storage:
+  caddy_data:
+  caddy_config:

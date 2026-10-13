@@ -1,0 +1,94 @@
+spring:
+  application:
+    name: eduscrib
+  profiles:
+    default: dev
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/eduscrib}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD}
+    hikari:
+      # 10 is enough for one instance; raise with DB_POOL_SIZE (keep instances × pool below Postgres max_connections)
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 10000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        # Loads lazy collections (topicIds, sharedClassIds...) of up to 50 entities per query instead of one per entity
+        default_batch_fetch_size: 50
+    # No hibernate.jdbc.time_zone: it would also shift zone-less TIME columns (weekly slots).
+    # Instants map to timestamptz and stay correct without it.
+  flyway:
+    enabled: true
+    default-schema: public
+    create-schemas: false
+  jackson:
+    time-zone: Asia/Ho_Chi_Minh
+  data:
+    redis:
+      repositories:
+        enabled: false
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
+
+server:
+  port: 8080
+
+eduscrib:
+  timezone: Asia/Ho_Chi_Minh
+  security:
+    jwt-secret: ${JWT_SECRET}
+    access-token-minutes: 15
+    refresh-token-days: 7
+  admin:
+    # The single admin account is created on first start from these values (see AdminBootstrap).
+    email: ${ADMIN_EMAIL:}
+    initial-password: ${ADMIN_INITIAL_PASSWORD:}
+  schedule:
+    generation-weeks-ahead: 8
+  # Base URL of the web app, used in email links and iCal feeds
+  app-url: ${APP_URL:http://localhost:5173}
+  mail:
+    # Set MAIL_ENABLED=true with spring.mail.* (MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD) to send real emails
+    enabled: ${MAIL_ENABLED:false}
+    from: ${MAIL_FROM:no-reply@eduscrib.vn}
+    from-name: EduScrib
+  storage:
+    local-root: ${STORAGE_ROOT:./data/storage}
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:}
+  billing:
+    bank-bin: ${BILLING_BANK_BIN:}
+    bank-short-name: ${BILLING_BANK_NAME:}
+    account-number: ${BILLING_ACCOUNT_NUMBER:}
+    account-holder-name: ${BILLING_ACCOUNT_HOLDER:}
+  # EduScrib's own PayOS account (plan payments). Blank keys = plans are paid by VietQR + admin confirmation only.
+  # Teachers connect their own PayOS account for tuition in the app (keys stored encrypted in the database).
+  payos:
+    client-id: ${PAYOS_CLIENT_ID:}
+    api-key: ${PAYOS_API_KEY:}
+    checksum-key: ${PAYOS_CHECKSUM_KEY:}
+    api-base-url: ${PAYOS_API_BASE_URL:https://api-merchant.payos.vn}
+    # Public base URL PayOS calls back: {webhook-base-url}/api/v1/public/payos/webhooks/...
+    webhook-base-url: ${PAYOS_WEBHOOK_BASE_URL:${APP_URL:http://localhost:5173}}
+    # Lifetime of a payment link
+    link-ttl-hours: 24
+  cleanup:
+    inactive-months: 12
+    warning-days: 30
+    purge-after-days: 30
+  # Data-retention job (daily 03:30): rows older than this are deleted
+  retention:
+    notification-days: 180       # in-app notifications
+    email-days: 90               # sent / failed emails in the outbox (queued ones are never deleted)
+    expired-token-days: 7        # refresh / password-reset / temporary-password tokens after they expire

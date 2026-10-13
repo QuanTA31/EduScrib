@@ -9,6 +9,9 @@ fe/.env.development.local
 fe/.env.test.local
 fe/.env.production.local
 fe/*.log
+fe/screenshots/
+fe/test-results/
+fe/playwright-report/
 
 # ==========================================
 # Backend (Spring Boot / Maven / Gradle)
@@ -22,10 +25,32 @@ be/.classpath
 be/.project
 be/.settings/
 be/bin/
+# Local file storage (uploaded materials, report templates, generated files)
+be/data/
+# Machine-specific config with secrets (template: be/config/application.example.yml)
+be/config/application.yml
+be/config/application-*.yml
 
 # ==========================================
 # OS & IDE
 # ==========================================
 .DS_Store
 .vscode/
+.idea/
+
+# ==========================================
+# Private references (never commit)
+# ==========================================
+Idea.docx
+design-refs/
 *.log
+
+# ==========================================
+# Claude multi-agent temp files (CLAUDE.md § Quy trình multi-agent)
+# ==========================================
+.claude/PLAN.md
+.claude/TEST_REPORT.md
+.claude/analysis/
+
+# Deployment secrets (template: deploy/.env.example)
+deploy/.env

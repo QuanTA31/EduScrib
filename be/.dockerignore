@@ -1,0 +1,7 @@
+target/
+data/
+.idea/
+.mvn/wrapper/maven-wrapper.jar
+# Machine-specific config with secrets: never bake into an image
+config/
+HELP.md

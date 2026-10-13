@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/eduscrib_test}
+
+eduscrib:
+  security:
+    jwt-secret: test-only-jwt-secret-0123456789abcdef0123456789abcdef
+  admin:
+    email: admin@test.local
+    initial-password: Admin@12345
+  dev-data:
+    enabled: false
+  storage:
+    local-root: ./target/test-storage
+  # Fake system PayOS keys: PayosGateway is mocked in tests, no network call is made
+  payos:
+    client-id: test-client
+    api-key: test-api-key
+    checksum-key: test-checksum-key
+    webhook-base-url: http://localhost:8080

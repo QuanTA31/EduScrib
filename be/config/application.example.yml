@@ -1,0 +1,55 @@
+# Mẫu cấu hình riêng của từng máy / server — KHÔNG chứa secret thật, được commit.
+#
+# Cách dùng: copy file này thành `config/application.yml` (cùng thư mục chạy app: `be/` khi dev,
+# thư mục chứa file .jar khi deploy) rồi điền giá trị thật. Spring Boot tự nạp `./config/application.yml`
+# và các giá trị ở đây đè lên `src/main/resources/application.yml`.
+# `config/application.yml` nằm trong .gitignore — không bao giờ commit file đó.
+#
+# Biến môi trường (DB_PASSWORD, JWT_SECRET...) vẫn dùng được và được ưu tiên hơn file này.
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/eduscrib
+    username: postgres
+    password: ĐIỀN_MẬT_KHẨU_DB
+  # Gửi email thật (cần thêm eduscrib.mail.enabled: true)
+  # mail:
+  #   host: smtp.gmail.com
+  #   port: 587
+  #   username: ĐIỀN_TÀI_KHOẢN_SMTP
+  #   password: ĐIỀN_MẬT_KHẨU_SMTP
+
+eduscrib:
+  security:
+    # Bắt buộc khi deploy: chuỗi ngẫu nhiên ≥ 32 ký tự (vd. `openssl rand -base64 48`)
+    jwt-secret: ĐIỀN_CHUỖI_BÍ_MẬT_DÀI_ÍT_NHẤT_32_KÝ_TỰ
+  admin:
+    # Tài khoản admin duy nhất, chỉ được tạo ở lần chạy đầu tiên
+    email: admin@ten-mien-cua-ban.vn
+    initial-password: ĐIỀN_MẬT_KHẨU_ADMIN_BAN_ĐẦU
+  # Địa chỉ web app (dùng trong link email, iCal)
+  app-url: https://ten-mien-cua-ban.vn
+  # mail:
+  #   enabled: true
+  #   from: no-reply@ten-mien-cua-ban.vn
+  storage:
+    local-root: ./data/storage
+  google:
+    client-id: ""
+  # Tài khoản nhận tiền mua gói (VietQR)
+  billing:
+    bank-bin: ""
+    bank-short-name: ""
+    account-number: ""
+    account-holder-name: ""
+  # Tài khoản PayOS của EduScrib (thanh toán gói tự động). Lấy 3 khoá ở my.payos.vn → Kênh thanh toán.
+  # Để trống = chỉ VietQR + admin xác nhận tay. Học phí dùng PayOS riêng của từng giáo viên (nhập trong app).
+  # URL webhook hệ thống cần đăng ký: {webhook-base-url}/api/v1/public/payos/webhooks/system
+  # (nút "Xác minh webhook PayOS" ở trang admin Thanh toán gói, hoặc nhập tay ở my.payos.vn).
+  payos:
+    client-id: ""
+    api-key: ""
+    checksum-key: ""
+    # Địa chỉ public PayOS gọi về (mặc định = app-url)
+    webhook-base-url: ""
+    link-ttl-hours: 24

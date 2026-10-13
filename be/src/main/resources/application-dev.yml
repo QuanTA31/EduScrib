@@ -1,0 +1,21 @@
+# Local development only. Values here are NOT secrets — never reuse them in production.
+eduscrib:
+  security:
+    jwt-secret: ${JWT_SECRET:dev-only-jwt-secret-change-me-0123456789abcdef0123456789}
+  admin:
+    email: ${ADMIN_EMAIL:admin@eduscrib.local}
+    initial-password: ${ADMIN_INITIAL_PASSWORD:Admin@123}
+    force-password-change: false
+  # Demo account that receives subscription payments (VietQR); set BILLING_* env vars for a real one.
+  billing:
+    bank-bin: ${BILLING_BANK_BIN:970418}
+    bank-short-name: ${BILLING_BANK_NAME:BIDV}
+    account-number: ${BILLING_ACCOUNT_NUMBER:1234567899}
+    account-holder-name: ${BILLING_ACCOUNT_HOLDER:CONG TY EDUSCRIB DEMO}
+  dev-data:
+    # Seeds demo teachers/students/classes/tuition/grades when the database has no teacher yet.
+    enabled: true
+
+logging:
+  level:
+    org.example.be: DEBUG

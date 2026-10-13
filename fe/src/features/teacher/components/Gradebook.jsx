@@ -1,0 +1,572 @@
+import { useMemo, useRef, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
+import { toast } from 'sonner'
+import {
+  BookmarkPlus,
+  CalendarCheck,
+  Copy,
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
+  LayoutTemplate,
+  MessageSquareText,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+} from 'lucide-react'
+import { Card, CardHeader } from '../../../components/ui/Card.jsx'
+import Button from '../../../components/ui/Button.jsx'
+import Badge from '../../../components/ui/Badge.jsx'
+import Modal from '../../../components/ui/Modal.jsx'
+import { Checkbox, Field, Input, Select, Textarea } from '../../../components/ui/Field.jsx'
+import CopyFromClassModal from './CopyFromClassModal.jsx'
+import { ApplyGradeTemplateModal, SaveGradeTemplateModal } from './GradeTemplateModals.jsx'
+import { EmptyState, QueryState } from '../../../components/ui/Feedback.jsx'
+import {
+  useAddGradeItem,
+  useCopyGradeStructure,
+  useCreateComponent,
+  useDeleteComponent,
+  useDeleteGradeItem,
+  useGradebook,
+  usePublishComponent,
+  usePublishFinal,
+  useSaveScores,
+  useUpdateComponent,
+} from '../api.js'
+import { errorMessage } from '../../../lib/api.js'
+import { score } from '../../../lib/format.js'
+import { downloadFile } from '../../../lib/download.js'
+
+/** Edits the teacher's remark on one score (kept in the unsaved draft until "Lưu điểm"). */
+function NoteModal({ cell, onSave, onClose }) {
+  const [text, setText] = useState(cell.note ?? '')
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title="Nhận xét cho điểm"
+      subtitle={`${cell.studentName} · ${cell.itemName}. Học viên thấy nhận xét khi đầu điểm được công bố.`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Huỷ
+          </Button>
+          <Button variant="solid" onClick={() => (onSave(text.trim()), onClose())}>
+            Xong
+          </Button>
+        </>
+      }
+    >
+      <Field label="Nhận xét" hint={`${text.length}/500 ký tự`}>
+        {(id) => (
+          <Textarea
+            id={id}
+            rows={3}
+            maxLength={500}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="VD: Trình bày tốt, cần cẩn thận phần tính toán."
+          />
+        )}
+      </Field>
+    </Modal>
+  )
+}
+
+function ComponentModal({ open, onClose, classId, component }) {
+  const create = useCreateComponent(classId)
+  const update = useUpdateComponent()
+  const values = useMemo(
+    () => ({
+      componentName: component?.componentName ?? '',
+      weightPercent: component?.weightPercent ?? '',
+      description: component?.description ?? '',
+      sourceType: component?.sourceType ?? 'MANUAL',
+      dropLowest: component?.dropLowest ?? false,
+    }),
+    [component],
+  )
+  const { register, control, handleSubmit, formState } = useForm({ values })
+  const attendance = useWatch({ control, name: 'sourceType' }) === 'ATTENDANCE'
+  const onSubmit = (v) => {
+    const body = {
+      componentName: v.componentName,
+      weightPercent: Number(v.weightPercent),
+      description: v.description || null,
+      sourceType: v.sourceType,
+      dropLowest: v.sourceType === 'ATTENDANCE' ? false : v.dropLowest,
+    }
+    const promise = component
+      ? update.mutateAsync({ id: component.id, ...body, displayOrder: component.displayOrder })
+      : create.mutateAsync(body)
+    promise.then(() => (toast.success('Đã lưu đầu điểm'), onClose())).catch((e) => toast.error(errorMessage(e)))
+  }
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title={component ? 'Sửa đầu điểm' : 'Thêm đầu điểm'}
+      subtitle="Thang điểm 10. Mỗi đầu điểm có thể gồm nhiều cột điểm nhỏ, lấy trung bình."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Huỷ
+          </Button>
+          <Button variant="solid" onClick={handleSubmit(onSubmit)}>
+            Lưu
+          </Button>
+        </>
+      }
+    >
+      <form className="grid gap-4" onSubmit={handleSubmit(onSubmit)} noValidate>
+        <Field label="Tên đầu điểm" required error={formState.errors.componentName && 'Nhập tên đầu điểm'}>
+          {(id) => <Input id={id} placeholder="VD: 15 phút" {...register('componentName', { required: true })} />}
+        </Field>
+        <Field label="Trọng số (%)" required hint="Tổng các đầu điểm phải bằng 100% để tính điểm tổng">
+          {(id) => <Input id={id} type="number" min="0.01" max="100" step="0.01" {...register('weightPercent', { required: true })} />}
+        </Field>
+        <Field label="Mô tả">{(id) => <Input id={id} {...register('description')} />}</Field>
+        <Field
+          label="Cách lấy điểm"
+          hint={
+            component
+              ? 'Không đổi được sau khi tạo.'
+              : 'Chuyên cần: điểm = 10 × (có mặt + đi muộn) / số buổi đã điểm danh, không tính buổi vắng có phép. Tối đa 1 đầu điểm chuyên cần mỗi lớp.'
+          }
+        >
+          {(id) => (
+            <Select id={id} disabled={!!component} {...register('sourceType')}>
+              <option value="MANUAL">Giáo viên nhập điểm</option>
+              <option value="ATTENDANCE">Tự tính từ điểm danh (chuyên cần)</option>
+            </Select>
+          )}
+        </Field>
+        {!attendance && (
+          <Checkbox
+            label="Bỏ 1 điểm thấp nhất"
+            description="Khi học viên có từ 2 điểm trở lên trong đầu điểm này."
+            {...register('dropLowest')}
+          />
+        )}
+      </form>
+    </Modal>
+  )
+}
+
+export default function Gradebook({ classId }) {
+  const query = useGradebook(classId)
+  const saveScores = useSaveScores(classId)
+  const publish = usePublishComponent()
+  const publishFinal = usePublishFinal(classId)
+  const addItem = useAddGradeItem()
+  const deleteItem = useDeleteGradeItem()
+  const deleteComponent = useDeleteComponent()
+  const copyStructure = useCopyGradeStructure(classId)
+  const [draft, setDraft] = useState({})
+  // Unsaved remarks: "enrollmentId:itemId" -> note ("" clears)
+  const [noteDraft, setNoteDraft] = useState({})
+  const [modal, setModal] = useState(null)
+
+  const key = (enrollmentId, itemId) => `${enrollmentId}:${itemId}`
+  const dirty = new Set([...Object.keys(draft), ...Object.keys(noteDraft)]).size
+  const tableRef = useRef(null)
+
+  /** Focuses the score input at row r / column c of the grid (no-op outside the grid). */
+  const focusCell = (r, c) => {
+    const input = tableRef.current?.querySelector(`input[data-cell="${r}:${c}"]`)
+    if (input) {
+      input.focus()
+      input.select()
+    }
+  }
+
+  /** Spreadsheet-like moves: Enter / ↓ next student, ↑ previous, ← → at the edge of the text change column. */
+  const onCellKeyDown = (e, r, c) => {
+    const { selectionStart, selectionEnd, value } = e.currentTarget
+    if (e.key === 'Enter' || e.key === 'ArrowDown') focusCell(r + (e.shiftKey && e.key === 'Enter' ? -1 : 1), c)
+    else if (e.key === 'ArrowUp') focusCell(r - 1, c)
+    else if (e.key === 'ArrowRight' && selectionStart === value.length && selectionEnd === value.length) focusCell(r, c + 1)
+    else if (e.key === 'ArrowLeft' && selectionStart === 0 && selectionEnd === 0) focusCell(r, c - 1)
+    else return
+    e.preventDefault()
+  }
+
+  /**
+   * Pasting a block copied from Excel / Google Sheets (tab-separated columns, one line per student) fills the grid
+   * from the focused cell; cells outside the grid are ignored. A single value pastes normally.
+   */
+  const onCellPaste = (e, r, c, rows, columns) => {
+    const text = e.clipboardData.getData('text/plain')
+    if (!/[\t\n]/.test(text.trim())) return
+    e.preventDefault()
+    const lines = text.replace(/\r/g, '').replace(/\n+$/, '').split('\n')
+    const updates = {}
+    lines.forEach((line, i) =>
+      line.split('\t').forEach((cell, j) => {
+        const row = rows[r + i]
+        const column = columns[c + j]
+        if (row && column) updates[key(row.enrollmentId, column.id)] = cell.trim()
+      }),
+    )
+    const count = Object.keys(updates).length
+    if (!count) return
+    setDraft((prev) => ({ ...prev, ...updates }))
+    toast.success(`Đã dán ${count} ô điểm — kiểm tra rồi bấm "Lưu điểm"`)
+  }
+
+  const save = () => {
+    const rows = Object.fromEntries((query.data?.rows ?? []).map((r) => [r.enrollmentId, r]))
+    const scores = [...new Set([...Object.keys(draft), ...Object.keys(noteDraft)])].map((k) => {
+      const [enrollmentId, gradeItemId] = k.split(':').map(Number)
+      // A note-only change re-sends the saved score (an empty score would delete it)
+      const value = k in draft ? draft[k] : (rows[enrollmentId]?.scores[gradeItemId] ?? '')
+      return {
+        enrollmentId,
+        gradeItemId,
+        score: value === '' ? null : Number(String(value).replace(',', '.')),
+        note: k in noteDraft ? noteDraft[k] : null,
+      }
+    })
+    if (scores.some((s) => s.score != null && (Number.isNaN(s.score) || s.score < 0 || s.score > 10))) {
+      toast.error('Điểm phải từ 0 đến 10')
+      return
+    }
+    saveScores.mutate(scores, {
+      onSuccess: () => {
+        setDraft({})
+        setNoteDraft({})
+        toast.success('Đã lưu điểm')
+      },
+      onError: (e) => toast.error(errorMessage(e)),
+    })
+  }
+
+  return (
+    <QueryState query={query}>
+      {(book) => {
+        const weightOk = Number(book.totalWeightPercent) === 100
+        // Every score column in display order, and the first column index of each component
+        const columns = book.components.flatMap((c) => c.items)
+        const columnOffset = {}
+        book.components.reduce((offset, c) => ((columnOffset[c.id] = offset), offset + c.items.length), 0)
+        return (
+          <Card>
+            <CardHeader
+              title="Bảng điểm"
+              subtitle={`Tổng trọng số: ${score(book.totalWeightPercent)}%${weightOk ? '' : ' — cần đủ 100% để tính điểm tổng'}`}
+              actions={
+                <>
+                  <Button variant="secondary" size="sm" onClick={() => setModal({ type: 'component' })}>
+                    <Plus className="size-4" strokeWidth={1.5} /> Đầu điểm
+                  </Button>
+                  {book.components.length > 0 && (
+                    <Button variant="secondary" size="sm" onClick={() => setModal({ type: 'save-template' })}>
+                      <BookmarkPlus className="size-4" strokeWidth={1.5} /> Lưu thành mẫu
+                    </Button>
+                  )}
+                  {book.components.length > 0 && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        downloadFile(`/teacher/classes/${classId}/gradebook/export`, { fallbackName: 'bang-diem.xlsx' }).catch((e) =>
+                          toast.error(e.message),
+                        )
+                      }
+                    >
+                      <FileSpreadsheet className="size-4" strokeWidth={1.5} /> Xuất Excel
+                    </Button>
+                  )}
+                  <Button
+                    variant={book.finalGradePublished ? 'secondary' : 'ghost'}
+                    size="sm"
+                    onClick={() =>
+                      publishFinal.mutate(!book.finalGradePublished, {
+                        onSuccess: () => toast.success(book.finalGradePublished ? 'Đã ẩn điểm tổng' : 'Đã công bố điểm tổng'),
+                      })
+                    }
+                  >
+                    {book.finalGradePublished ? (
+                      <EyeOff className="size-4" strokeWidth={1.5} />
+                    ) : (
+                      <Eye className="size-4" strokeWidth={1.5} />
+                    )}
+                    {book.finalGradePublished ? 'Ẩn điểm tổng' : 'Công bố điểm tổng'}
+                  </Button>
+                  <Button variant="solid" size="sm" onClick={save} disabled={!dirty || saveScores.isPending}>
+                    <Save className="size-4" strokeWidth={1.5} /> Lưu điểm{dirty ? ` (${dirty})` : ''}
+                  </Button>
+                </>
+              }
+            />
+            {book.components.length === 0 ? (
+              <EmptyState
+                title="Chưa có đầu điểm"
+                description="Tạo các đầu điểm (VD: Miệng 10%, 15 phút 20%, Giữa kỳ 30%, Cuối kỳ 40%). Học viên chỉ thấy điểm của đầu điểm đã công bố."
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button variant="secondary" size="sm" onClick={() => setModal({ type: 'copy' })}>
+                      <Copy className="size-4" strokeWidth={1.5} /> Sao chép từ lớp khác
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => setModal({ type: 'apply-template' })}>
+                      <LayoutTemplate className="size-4" strokeWidth={1.5} /> Dùng mẫu của tôi
+                    </Button>
+                    <Button variant="solid" size="sm" onClick={() => setModal({ type: 'component' })}>
+                      Thêm đầu điểm
+                    </Button>
+                  </div>
+                }
+              />
+            ) : book.rows.length === 0 ? (
+              <EmptyState title="Lớp chưa có học viên" />
+            ) : (
+              <div className="overflow-x-auto" ref={tableRef}>
+                <table className="w-full min-w-max border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-line">
+                      <th
+                        rowSpan={2}
+                        scope="col"
+                        className="sticky left-0 z-10 bg-paper px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                      >
+                        Học viên
+                      </th>
+                      {book.components.map((c) => (
+                        <th key={c.id} colSpan={c.items.length + 1} scope="colgroup" className="border-l border-line px-3 py-2 text-left">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-wide text-ink">
+                                {c.componentName} <span className="font-normal text-ink-muted">· {score(c.weightPercent)}%</span>
+                              </p>
+                              <span className="mt-0.5 flex flex-wrap gap-1">
+                                <Badge tone={c.published ? 'success' : 'neutral'}>{c.published ? 'Đã công bố' : 'Chưa công bố'}</Badge>
+                                {c.sourceType === 'ATTENDANCE' && (
+                                  <Badge tone="info">
+                                    <CalendarCheck className="size-3" strokeWidth={2} /> Tự tính chuyên cần
+                                  </Badge>
+                                )}
+                                {c.dropLowest && <Badge tone="primary">Bỏ điểm thấp nhất</Badge>}
+                              </span>
+                            </div>
+                            <div className="flex">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={c.published ? `Ẩn ${c.componentName}` : `Công bố ${c.componentName}`}
+                                onClick={() =>
+                                  publish.mutate(
+                                    { id: c.id, published: !c.published },
+                                    {
+                                      onSuccess: () =>
+                                        toast.success(c.published ? 'Đã ẩn đầu điểm' : 'Đã công bố cho cả lớp (thông báo trong app)'),
+                                    },
+                                  )
+                                }
+                              >
+                                {c.published ? (
+                                  <EyeOff className="size-4" strokeWidth={1.5} />
+                                ) : (
+                                  <Eye className="size-4" strokeWidth={1.5} />
+                                )}
+                              </Button>
+                              {c.sourceType !== 'ATTENDANCE' && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Thêm cột điểm vào ${c.componentName}`}
+                                  onClick={() =>
+                                    addItem.mutate({ componentId: c.id, itemName: `${c.componentName} ${c.items.length + 1}` })
+                                  }
+                                >
+                                  <Plus className="size-4" strokeWidth={1.5} />
+                                </Button>
+                              )}
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Sửa ${c.componentName}`}
+                                onClick={() => setModal({ type: 'component', component: c })}
+                              >
+                                <Pencil className="size-4" strokeWidth={1.5} />
+                              </Button>
+                              <Button
+                                variant="danger-ghost"
+                                size="icon"
+                                aria-label={`Xoá ${c.componentName}`}
+                                onClick={() =>
+                                  window.confirm(`Xoá đầu điểm "${c.componentName}" và toàn bộ điểm?`) && deleteComponent.mutate(c.id)
+                                }
+                              >
+                                <Trash2 className="size-4" strokeWidth={1.5} />
+                              </Button>
+                            </div>
+                          </div>
+                        </th>
+                      ))}
+                      <th
+                        rowSpan={2}
+                        scope="col"
+                        className="border-l border-line px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-ink"
+                      >
+                        Điểm tổng
+                      </th>
+                    </tr>
+                    <tr className="border-b border-line bg-app/50">
+                      {book.components.map((c) => (
+                        <FragmentHeader key={c.id} component={c} onDeleteItem={(id) => deleteItem.mutate(id)} />
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {book.rows.map((row, rowIndex) => (
+                      <tr key={row.enrollmentId} className="border-b border-line/70 hover:bg-app/40">
+                        <th scope="row" className="sticky left-0 z-10 bg-paper px-4 py-2 text-left font-medium whitespace-nowrap">
+                          {row.displayName}
+                        </th>
+                        {book.components.map((c) => (
+                          <ScoreCells
+                            key={c.id}
+                            component={c}
+                            row={row}
+                            draft={draft}
+                            onChange={(itemId, value) => setDraft((prev) => ({ ...prev, [key(row.enrollmentId, itemId)]: value }))}
+                            cellKey={key}
+                            rowIndex={rowIndex}
+                            columnOffset={columnOffset[c.id]}
+                            onKeyDown={onCellKeyDown}
+                            onPaste={(e, r, col) => onCellPaste(e, r, col, book.rows, columns)}
+                            noteDraft={noteDraft}
+                            onEditNote={(item, note) =>
+                              setModal({
+                                type: 'note',
+                                cell: { key: key(row.enrollmentId, item.id), note, itemName: item.itemName, studentName: row.displayName },
+                              })
+                            }
+                          />
+                        ))}
+                        <td className="border-l border-line px-4 py-2 text-right text-base font-semibold text-primary">
+                          {score(row.finalScore)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="border-t border-line px-4 py-2.5 text-xs text-ink-muted">
+                  Mẹo: Enter hoặc ↑ ↓ để chuyển học viên, ← → ở đầu/cuối ô để chuyển cột. Sao chép một vùng điểm trong Excel rồi dán
+                  (Ctrl+V) vào ô bắt đầu để điền nhiều ô cùng lúc. Biểu tượng bóng thoại cạnh mỗi ô để ghi nhận xét cho điểm đó.
+                </p>
+              </div>
+            )}
+            <ComponentModal
+              open={modal?.type === 'component'}
+              onClose={() => setModal(null)}
+              classId={classId}
+              component={modal?.component}
+            />
+            {modal?.type === 'note' && (
+              <NoteModal
+                cell={modal.cell}
+                onSave={(note) => setNoteDraft((prev) => ({ ...prev, [modal.cell.key]: note }))}
+                onClose={() => setModal(null)}
+              />
+            )}
+            {modal?.type === 'save-template' && (
+              <SaveGradeTemplateModal classId={classId} defaultName={book.className} onClose={() => setModal(null)} />
+            )}
+            {modal?.type === 'apply-template' && <ApplyGradeTemplateModal classId={classId} onClose={() => setModal(null)} />}
+            {modal?.type === 'copy' && (
+              <CopyFromClassModal
+                classId={classId}
+                title="Sao chép đầu điểm từ lớp khác"
+                subtitle="Chỉ chép tên đầu điểm, trọng số và cách tính; không chép điểm."
+                label="Lấy đầu điểm của lớp"
+                successMessage="Đã sao chép đầu điểm"
+                mutation={copyStructure}
+                onClose={() => setModal(null)}
+              />
+            )}
+          </Card>
+        )
+      }}
+    </QueryState>
+  )
+}
+
+function FragmentHeader({ component, onDeleteItem }) {
+  return (
+    <>
+      {component.items.map((item, index) => (
+        <th
+          key={item.id}
+          scope="col"
+          className={`px-2 py-1.5 text-center text-xs font-normal text-ink-muted ${index === 0 ? 'border-l border-line' : ''}`}
+        >
+          <span className="inline-flex items-center gap-1">
+            {item.itemName}
+            {component.items.length > 1 && (
+              <button
+                type="button"
+                onClick={() => window.confirm(`Xoá cột "${item.itemName}"?`) && onDeleteItem(item.id)}
+                className="inline-flex size-11 items-center justify-center rounded text-ink-muted hover:text-danger md:size-6"
+                aria-label={`Xoá cột ${item.itemName}`}
+              >
+                <Trash2 className="size-3" strokeWidth={1.5} />
+              </button>
+            )}
+          </span>
+        </th>
+      ))}
+      <th scope="col" className="px-2 py-1.5 text-center text-xs font-semibold text-ink">
+        TB
+      </th>
+    </>
+  )
+}
+
+function ScoreCells({ component, row, draft, onChange, cellKey, rowIndex, columnOffset, onKeyDown, onPaste, noteDraft, onEditNote }) {
+  return (
+    <>
+      {component.items.map((item, index) => {
+        const k = cellKey(row.enrollmentId, item.id)
+        // Saved scores shown with a decimal comma (vi-VN); save() accepts both "," and "."
+        const value = k in draft ? draft[k] : row.scores[item.id] == null ? '' : String(row.scores[item.id]).replace('.', ',')
+        const note = k in noteDraft ? noteDraft[k] : (row.notes?.[item.id] ?? '')
+        return (
+          <td key={item.id} className={`px-1.5 py-1.5 ${index === 0 ? 'border-l border-line' : ''}`}>
+            <span className="inline-flex items-center gap-0.5">
+              <input
+                value={value}
+                data-cell={`${rowIndex}:${columnOffset + index}`}
+                onChange={(e) => onChange(item.id, e.target.value)}
+                onKeyDown={(e) => onKeyDown(e, rowIndex, columnOffset + index)}
+                onPaste={(e) => onPaste(e, rowIndex, columnOffset + index)}
+                inputMode="decimal"
+                aria-label={`${row.displayName} – ${item.itemName}`}
+                className={`h-10 w-16 rounded-md border text-center text-base md:h-8 md:text-sm ${
+                  k in draft ? 'border-primary bg-primary-soft' : 'border-transparent bg-app/60'
+                } focus:border-primary focus:outline-none`}
+              />
+              <button
+                type="button"
+                onClick={() => onEditNote(item, note)}
+                disabled={value === ''}
+                title={note || (value === '' ? 'Nhập điểm trước khi nhận xét' : 'Thêm nhận xét')}
+                aria-label={note ? `Sửa nhận xét: ${note}` : `Thêm nhận xét cho ${row.displayName} – ${item.itemName}`}
+                className={`inline-flex size-11 items-center justify-center rounded-md transition-colors disabled:opacity-30 md:size-7 ${
+                  note ? 'text-primary' : k in noteDraft ? 'text-primary' : 'text-ink-muted/50 hover:text-primary'
+                } ${k in noteDraft ? 'bg-primary-soft' : ''}`}
+              >
+                <MessageSquareText className="size-3.5" strokeWidth={note ? 2.25 : 1.5} />
+              </button>
+            </span>
+          </td>
+        )
+      })}
+      <td className="px-2 py-1.5 text-center font-medium text-ink">{score(row.componentAverages[component.id])}</td>
+    </>
+  )
+}

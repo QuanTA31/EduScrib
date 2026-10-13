@@ -1,0 +1,155 @@
+@import 'tailwindcss';
+
+/* Design tokens — source of truth for `.claude/rules/frontend/design-system.md`.
+   Visual direction: Stitch "Educo Workspace" (design-refs/stitch/DESIGN.md): light slate canvas,
+   white soft-layered cards, indigo actions, one midnight-violet sidebar for every role,
+   peach-orange accent used sparingly. */
+@theme {
+  --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  /* Single type family: "mono" is kept as a token name for numeric/label styling (tabular numbers) */
+  --font-mono: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: #ffffff;
+  --color-app: #f8fafc; /* page canvas */
+  --color-ink: #191c1e;
+  --color-ink-muted: #5f6475;
+  --color-line: #e2e8f0;
+  --color-table-head: #eef0f6; /* table header row (one step darker than app canvas) */
+
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-primary-soft: #eef2ff;
+  --color-primary-light: #818cf8;
+
+  /* Midnight violet chrome: sidebar, dark hero/footer sections */
+  --color-night: #1e0a45;
+  --color-night-800: #2b0955;
+  --color-night-700: #3b1a70;
+
+  /* Accent energy: urgent badges, milestones, highlighted words */
+  --color-accent: #ff6b4a;
+  --color-accent-strong: #ea580c;
+  --color-accent-soft: #fff7ed;
+
+  --color-lavender: #f5f3ff;
+  --color-success: #059669;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-info: #0284c7;
+
+  --shadow-card: 0 4px 20px -2px rgb(30 10 69 / 0.04), 0 2px 6px -1px rgb(30 10 69 / 0.02);
+  --shadow-float: 0 16px 32px -4px rgb(79 70 229 / 0.12), 0 8px 16px -2px rgb(30 10 69 / 0.06);
+  --shadow-glow: 0 8px 20px -4px rgb(79 70 229 / 0.35);
+}
+
+/* Short screens (laptops 1366×768, phones in browser chrome): tighten vertical spacing so
+   full-screen layouts fit the device height instead of spilling past one screen. */
+@custom-variant short (@media (max-height: 820px));
+@custom-variant tiny (@media (max-height: 740px));
+
+/* Thin scrollbar for panels on the midnight sidebar (default OS scrollbar is a bright grey bar) */
+@utility scrollbar-dark {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+  overscroll-behavior: contain;
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: rgb(255 255 255 / 0.18);
+  }
+}
+
+@utility dot-grid {
+  background-image: radial-gradient(circle, #dcdcf5 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+@utility dot-grid-dark {
+  background-image: radial-gradient(circle, rgb(255 255 255 / 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* White surface with hairline border + soft ambient shadow (DESIGN.md "Level 1") */
+@utility surface {
+  background-color: var(--color-paper);
+  border: 1px solid rgb(226 232 240 / 0.8);
+  box-shadow: var(--shadow-card);
+}
+
+/* Printing an invoice: only the .print-area block is printed */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0 0 auto 0;
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-app font-sans text-ink antialiased;
+    overflow-x: clip;
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    @apply bg-primary-soft text-primary-hover;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-primary;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+/* Indeterminate top bar while a code-split page loads (transform only) */
+@keyframes page-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+/* Data swapped in after a skeleton (QueryState): the wrapper is display:contents so layout is
+   untouched, its children fade in once (refetches keep the wrapper mounted, so no replay). */
+@keyframes content-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.content-in {
+  display: contents;
+}
+.content-in > * {
+  animation: content-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [role='progressbar'] > *,
+  .content-in > * {
+    animation: none !important;
+  }
+}

@@ -114,6 +114,18 @@
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Excel: report templates (Module R) and exports; approved by the user 2026-09-30 -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.5.1</version>
+        </dependency>
+        <!-- PDF: receipts and monthly reports; approved by the user 2026-09-30 -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>3.0.5</version>
+        </dependency>
         <!-- 1. Quản lý Token JWT (Authentication) -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>
