@@ -158,11 +158,28 @@ export default function StudentTuitionPage() {
                             Kỳ {date(i.periodStart)} – {date(i.periodEnd)}
                           </p>
                         </div>
-                        <span
-                          className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${i.overdue ? 'bg-white text-danger' : 'bg-white/15 text-white'}`}
-                        >
-                          {i.overdue ? 'Quá hạn' : 'Chưa thanh toán'}
-                        </span>
+                        <div className="flex shrink-0 flex-col items-end gap-3">
+                          <span
+                            className={`rounded-full px-3 py-1 text-xs font-bold ${i.overdue ? 'bg-white text-danger' : 'bg-white/15 text-white'}`}
+                          >
+                            {i.overdue ? 'Quá hạn' : 'Chưa thanh toán'}
+                          </span>
+                          {i.vietQrUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setSelected(i)}
+                              aria-label="Xem mã VietQR phóng to"
+                              className="rounded-2xl bg-white p-1.5 shadow-float transition-transform hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                            >
+                              <img
+                                src={i.vietQrUrl}
+                                alt={`Mã VietQR chuyển khoản ${money(i.earlyPayableAmount ?? i.remainingAmount)}`}
+                                className="size-28 object-contain md:size-32"
+                                loading="lazy"
+                              />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <p className="mt-5 text-xs text-white/75">Số tiền cần đóng</p>
                       <p className="text-4xl font-extrabold tracking-tight">{money(i.remainingAmount)}</p>

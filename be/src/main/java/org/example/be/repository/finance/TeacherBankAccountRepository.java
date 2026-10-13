@@ -14,6 +14,9 @@ public interface TeacherBankAccountRepository extends JpaRepository<TeacherBankA
     /** Teacher's default bank account for VietQR. */
     Optional<TeacherBankAccount> findFirstByTeacherIdAndDefaultAccountTrueAndDeletedAtIsNull(Long teacherId);
 
+    /** Account used for VietQR: the default one, else the oldest active account (self-heals a lost default flag). */
+    Optional<TeacherBankAccount> findFirstByTeacherIdAndDeletedAtIsNullOrderByDefaultAccountDescCreatedAtAsc(Long teacherId);
+
     /** Bank account by id scoped to the owning teacher (tenant check). */
     Optional<TeacherBankAccount> findByIdAndTeacherIdAndDeletedAtIsNull(Long id, Long teacherId);
 }

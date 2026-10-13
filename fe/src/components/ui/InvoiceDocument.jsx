@@ -70,6 +70,11 @@ export default function InvoiceDocument({ invoice }) {
         </table>
         {invoice.note && <p className="border-t border-line px-3 py-2 text-xs text-ink-muted">Ghi chú: {invoice.note}</p>}
       </div>
+      {!invoice.vietQrUrl && invoice.remainingAmount > 0 && invoice.status !== 'DRAFT' && (
+        <p className="rounded-md border border-dashed border-line p-3 text-center text-xs text-ink-muted md:w-56">
+          Giáo viên chưa thiết lập tài khoản nhận học phí nên chưa có mã VietQR. Vui lòng liên hệ giáo viên để được hướng dẫn chuyển khoản.
+        </p>
+      )}
       {invoice.vietQrUrl && (
         <figure className="flex flex-col items-center gap-2 rounded-md border border-line p-3 md:w-56">
           <img

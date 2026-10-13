@@ -367,13 +367,22 @@ public class EnrollmentTuitionService {
         target.setDefaultAccount(true);
     }
 
-    /** Soft-deletes a bank account and clears its default flag. */
+    /**
+     * Soft-deletes a bank account and clears its default flag; when it was the default, the oldest remaining account
+     * becomes the default so invoices keep their VietQR code.
+     */
     @Transactional
     public void removeBankAccount(Long teacherId, Long accountId) {
         TeacherBankAccount account = bankAccountRepository.findByIdAndTeacherIdAndDeletedAtIsNull(accountId, teacherId)
                 .orElseThrow(() -> ApiException.notFound("tài khoản ngân hàng"));
+        boolean wasDefault = account.isDefaultAccount();
         account.setDefaultAccount(false);
         account.setDeletedAt(Instant.now());
+        if (wasDefault) {
+            bankAccountRepository.flush();
+            bankAccountRepository.findByTeacherIdAndDeletedAtIsNullOrderByCreatedAt(teacherId).stream().findFirst()
+                    .ifPresent(next -> next.setDefaultAccount(true));
+        }
     }
 
     // ----- helpers -----

@@ -783,7 +783,7 @@ public class InvoiceService {
                 if (remaining > 0 && i.getInvoiceStatus() != TuitionInvoice.Status.DRAFT) {
                     Long early = earlyPayable(i, remaining, today);
                     long qrAmount = early != null && early > 0 ? early : remaining;
-                    qr = bankAccountRepository.findFirstByTeacherIdAndDefaultAccountTrueAndDeletedAtIsNull(i.getTeacherId())
+                    qr = bankAccountRepository.findFirstByTeacherIdAndDeletedAtIsNullOrderByDefaultAccountDescCreatedAtAsc(i.getTeacherId())
                             .map(account -> vietQrUrl(account, qrAmount, i.getInvoiceNumber())).orElse(null);
                 }
             }

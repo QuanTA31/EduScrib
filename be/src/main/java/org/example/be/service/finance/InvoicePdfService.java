@@ -200,7 +200,7 @@ public class InvoicePdfService {
         if (invoice.remainingAmount() <= 0 || invoice.status() == TuitionInvoice.Status.DRAFT) {
             return;
         }
-        TeacherBankAccount account = bankAccountRepository.findFirstByTeacherIdAndDefaultAccountTrueAndDeletedAtIsNull(teacherId)
+        TeacherBankAccount account = bankAccountRepository.findFirstByTeacherIdAndDeletedAtIsNullOrderByDefaultAccountDescCreatedAtAsc(teacherId)
                 .orElse(null);
         if (account == null) {
             return;
