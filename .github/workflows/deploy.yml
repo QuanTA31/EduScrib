@@ -2,9 +2,8 @@
 # Required repository secrets: VM_HOST (static IP), VM_USER (deploy), VM_SSH_KEY (private key).
 name: Build and deploy
 
+# Manual only: run it from the GitHub Actions tab (Run workflow) to build and deploy the selected branch.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
