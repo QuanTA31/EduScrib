@@ -24,7 +24,8 @@ public final class SubscriptionDtos {
     }
 
     public record TeacherPlanResponse(String planCode, String planName, String billingCycle, Long lockedPriceAmount,
-                                      String currentPeriodEnd, Map<String, Long> limits, Map<String, Object> usage) {
+                                      Instant currentPeriodEnd, Map<String, Long> limits, Map<String, Object> usage,
+                                      String lapsedPlanName, Instant lapsedAt) {
     }
 
     public record PlanPriceResponse(Long id, String billingCycle, long priceAmount, Instant effectiveFrom,

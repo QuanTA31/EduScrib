@@ -28,6 +28,15 @@ import org.example.be.service.subscription.SubscriptionService;
 import org.example.be.support.IntegrationTest;
 import org.example.be.dto.user.StudentDtos.EnrollRequest;
 import org.example.be.entity.user.TeacherStudent;
+import org.example.be.dto.classroom.ClassroomDtos.AttendanceRowResponse;
+import org.example.be.dto.classroom.ClassroomDtos.ScheduleUpdateRequest;
+import org.example.be.dto.classroom.ClassroomDtos.WeeklySlotRequest;
+import org.example.be.entity.classroom.ClassStatus;
+import org.example.be.entity.classroom.ClassEnrollment;
+import jakarta.persistence.EntityManager;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -56,6 +65,8 @@ class BusinessRulesTest extends IntegrationTest {
     private SubscriptionService subscriptionService;
     @Autowired
     private JdbcClient jdbc;
+    @Autowired
+    private EntityManager entityManager;
 
     /** Per-session tuition counts attended sessions, skips uncharged absences and applies adjustments and discounts. */
     @Test
@@ -150,5 +161,125 @@ class BusinessRulesTest extends IntegrationTest {
                 new PlanPriceRequest("MONTHLY", 129_000L, LocalDate.now().plusDays(10))))
                 .isInstanceOf(ApiException.class);
         subscriptionService.addPrice(adminId, "BASIC", new PlanPriceRequest("MONTHLY", 129_000L, LocalDate.now().plusDays(40)));
+    }
+
+    /** Future sessions of a class as rows (id, weekly_schedule_id, starts_at, session_status, cancellation_reason). */
+    private List<Map<String, Object>> futureSessionRows(Long classId) {
+        entityManager.flush();
+        return jdbc.sql("select id, weekly_schedule_id, starts_at, session_status, cancellation_reason from classroom.class_sessions "
+                + "where class_id = ? and starts_at > now() and deleted_at is null order by starts_at").param(classId).query().listOfRows();
+    }
+
+    /** Creates a class that started two weeks ago so it has generated future sessions. */
+    private ClassDetailResponse classWithFutureSessions(Long teacher) {
+        LocalDate start = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(2);
+        return createClass(teacher, "Lớp mở lại", FeeModel.PER_SESSION, 100_000, start);
+    }
+
+    /** Asserts that every future session is SCHEDULED without a reason and no slot occurrence is duplicated. */
+    private void assertAllRestored(Long classId, int expectedCount) {
+        List<Map<String, Object>> rows = futureSessionRows(classId);
+        assertThat(rows).hasSize(expectedCount);
+        assertThat(rows).allSatisfy(r -> {
+            assertThat(r.get("session_status")).isEqualTo("SCHEDULED");
+            assertThat(r.get("cancellation_reason")).isNull();
+        });
+        assertThat(rows.stream().map(r -> r.get("weekly_schedule_id") + "@" + r.get("starts_at")).distinct().count())
+                .isEqualTo(rows.size());
+    }
+
+    /** Pausing then resuming a class restores every future session without duplicates. */
+    @Test
+    void pausingThenResumingAClassRestoresFutureSessions() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse classroom = classWithFutureSessions(teacher);
+        int before = futureSessionRows(classroom.id()).size();
+        assertThat(before).isPositive();
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.PAUSED);
+        assertThat(futureSessionRows(classroom.id())).allSatisfy(r -> assertThat(r.get("session_status")).isEqualTo("CANCELLED"));
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.ACTIVE);
+        assertAllRestored(classroom.id(), before);
+    }
+
+    /** Re-opening an ended class restores its future sessions. */
+    @Test
+    void reopeningAnEndedClassRestoresFutureSessions() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse classroom = classWithFutureSessions(teacher);
+        int before = futureSessionRows(classroom.id()).size();
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.ENDED);
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.ACTIVE);
+        assertAllRestored(classroom.id(), before);
+    }
+
+    /** A session cancelled by hand stays cancelled (with its reason) after pause and resume. */
+    @Test
+    void manuallyCancelledSessionStaysCancelledAfterResume() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse classroom = classWithFutureSessions(teacher);
+        Long manual = (Long) futureSessionRows(classroom.id()).getFirst().get("id");
+        sessionService.cancelSession(teacher, manual, "Nghỉ lễ");
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.PAUSED);
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.ACTIVE);
+        List<Map<String, Object>> rows = futureSessionRows(classroom.id());
+        Map<String, Object> first = rows.stream().filter(r -> r.get("id").equals(manual)).findFirst().orElseThrow();
+        assertThat(first.get("session_status")).isEqualTo("CANCELLED");
+        assertThat(first.get("cancellation_reason")).isEqualTo("Nghỉ lễ");
+        assertThat(rows.stream().filter(r -> !r.get("id").equals(manual)).toList())
+                .isNotEmpty().allSatisfy(r -> assertThat(r.get("session_status")).isEqualTo("SCHEDULED"));
+    }
+
+    /** Sessions of an old slot after a schedule change are not restored; sessions of the new slot are generated. */
+    @Test
+    void resumingAfterScheduleChangeDoesNotRestoreOldSlotSessions() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse classroom = classWithFutureSessions(teacher);
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.PAUSED);
+        ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDate from = LocalDate.now(zone).plusDays(1);
+        // Old slots are Monday and Thursday; the new one is Wednesday.
+        classroomService.updateSchedule(teacher, classroom.id(), new ScheduleUpdateRequest(from,
+                List.of(new WeeklySlotRequest(3, LocalTime.of(10, 0), LocalTime.of(11, 0)))));
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.ACTIVE);
+        Instant fromInstant = from.atStartOfDay(zone).toInstant();
+        List<Map<String, Object>> scheduledAfter = futureSessionRows(classroom.id()).stream()
+                .filter(r -> ((java.sql.Timestamp) r.get("starts_at")).toInstant().isAfter(fromInstant))
+                .filter(r -> "SCHEDULED".equals(r.get("session_status"))).toList();
+        assertThat(scheduledAfter).isNotEmpty().allSatisfy(r ->
+                assertThat(((java.sql.Timestamp) r.get("starts_at")).toInstant().atZone(zone).getDayOfWeek()).isEqualTo(DayOfWeek.WEDNESDAY));
+    }
+
+    /** A session restored by hand and cancelled again is no longer treated as cancelled by the class status. */
+    @Test
+    void sessionCancelledAgainAfterManualRestoreStaysCancelledOnResume() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse classroom = classWithFutureSessions(teacher);
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.PAUSED);
+        Long target = (Long) futureSessionRows(classroom.id()).getFirst().get("id");
+        sessionService.restoreSession(teacher, target);
+        sessionService.cancelSession(teacher, target, "Nghỉ riêng");
+        classroomService.changeStatus(teacher, classroom.id(), ClassStatus.ACTIVE);
+        Map<String, Object> row = futureSessionRows(classroom.id()).stream().filter(r -> r.get("id").equals(target)).findFirst().orElseThrow();
+        assertThat(row.get("session_status")).isEqualTo("CANCELLED");
+        assertThat(row.get("cancellation_reason")).isEqualTo("Nghỉ riêng");
+    }
+
+    /** The attendance roster reports the enrollment status so paused students can be recognised. */
+    @Test
+    void attendanceRosterExposesEnrollmentStatus() {
+        Long teacher = createTeacher("Giáo viên");
+        ClassDetailResponse classroom = classWithFutureSessions(teacher);
+        createManagedStudent(teacher, "An", classroom.id());
+        createManagedStudent(teacher, "Bình", classroom.id());
+        Long pausedEnrollment = teacherStudentService.roster(teacher, classroom.id()).getFirst().enrollmentId();
+        teacherStudentService.setEnrollmentPaused(teacher, pausedEnrollment, true);
+        entityManager.flush();
+        Long sessionId = sessionService.classSessions(teacher, classroom.id()).getLast().id(); // enrolled today, so use a later session
+        List<AttendanceRowResponse> rows = sessionService.attendance(teacher, sessionId);
+        assertThat(rows).hasSize(2);
+        assertThat(rows).filteredOn(r -> r.enrollmentId().equals(pausedEnrollment)).singleElement()
+                .extracting(AttendanceRowResponse::enrollmentStatus).isEqualTo(ClassEnrollment.Status.PAUSED);
+        assertThat(rows).filteredOn(r -> !r.enrollmentId().equals(pausedEnrollment)).singleElement()
+                .extracting(AttendanceRowResponse::enrollmentStatus).isEqualTo(ClassEnrollment.Status.ACTIVE);
     }
 }

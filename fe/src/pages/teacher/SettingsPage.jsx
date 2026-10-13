@@ -3,6 +3,7 @@ import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { BellRing, ExternalLink, Gem, Landmark, QrCode, Settings, Star, Trash2, UserRound } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader.jsx'
+import { Link } from 'react-router'
 import Button from '../../components/ui/Button.jsx'
 import Badge from '../../components/ui/Badge.jsx'
 import { Card, CardBody, CardHeader } from '../../components/ui/Card.jsx'
@@ -338,6 +339,14 @@ function PlanCard() {
                   : 'Chưa có giá'}
                 {p.currentPeriodEnd ? ` · đến ${date(p.currentPeriodEnd)}` : ''}
               </p>
+              {p.lapsedPlanName && (
+                <p className="mt-1 text-xs text-warning">
+                  Gói {p.lapsedPlanName} đã hết hạn ngày {date(p.lapsedAt)} ·{' '}
+                  <Link to="/app/billing" className="font-semibold underline">
+                    Gia hạn
+                  </Link>
+                </p>
+              )}
             </div>
             {Object.entries(p.limits)
               .filter(([code]) => usageKey[code])

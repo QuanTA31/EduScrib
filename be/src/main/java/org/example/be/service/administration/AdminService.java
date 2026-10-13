@@ -61,6 +61,7 @@ public class AdminService {
                         select p.plan_code, count(s.id) as subscribers
                         from subscription.subscription_plans p
                         left join subscription.teacher_subscriptions s on s.plan_id = p.id and s.subscription_status in ('TRIAL', 'ACTIVE')
+                          and (s.current_period_end is null or s.current_period_end > now())
                         group by p.plan_code, p.display_order order by p.display_order
                         """)
                 .query(rs -> {

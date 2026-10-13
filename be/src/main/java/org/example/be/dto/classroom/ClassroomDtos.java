@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.example.be.entity.classroom.AbsenceRequest;
+import org.example.be.entity.classroom.ClassEnrollment;
 import org.example.be.entity.classroom.ClassSession;
 import org.example.be.entity.classroom.ClassStatus;
 import org.example.be.entity.classroom.SessionAttendance;
@@ -131,7 +132,7 @@ public final class ClassroomDtos {
 
     public record AttendanceRowResponse(Long enrollmentId, Long studentId, String displayName, boolean hasAccount,
                                         SessionAttendance.Status status, String note, String studentCode,
-                                        AbsenceRequestBrief absenceRequest) {
+                                        AbsenceRequestBrief absenceRequest, ClassEnrollment.Status enrollmentStatus) {
     }
 
     /** The latest absence request of a student for one session, shown next to the attendance mark. */

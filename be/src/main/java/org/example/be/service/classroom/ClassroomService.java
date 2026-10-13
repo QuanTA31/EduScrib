@@ -215,7 +215,8 @@ public class ClassroomService {
                 classroom.setCancelledAt(Instant.now());
             }
         } else if (status == ClassStatus.ACTIVE) {
-            // Resume: regenerate from today.
+            // Resume: restore sessions cancelled by the previous status, then regenerate from today.
+            restoreSessionsCancelledByStatus(classroom);
             classroom.setSessionsGeneratedUntil(LocalDate.now(ZoneId.of(classroom.getTimezone())).minusDays(1));
             sessionGenerator.generate(classroom);
         }
@@ -332,7 +333,39 @@ public class ClassroomService {
             session.setSessionStatus(ClassSession.Status.CANCELLED);
             session.setCancellationReason(reason);
             session.setCancelledAt(now);
+            session.setCancelledByClassStatus(true);
         }
+    }
+
+    /**
+     * Restores future sessions that were cancelled because the class was paused/ended. A session of a weekly slot is
+     * restored only while that slot is still in effect on its date (the timetable may have changed meanwhile) and the
+     * date is not past the class end date; extra/makeup sessions (no slot) are always restored. Sessions the teacher
+     * cancelled by hand are left untouched.
+     */
+    private void restoreSessionsCancelledByStatus(Classroom classroom) {
+        ZoneId zone = ZoneId.of(classroom.getTimezone());
+        Map<Long, ClassWeeklySchedule> slots = scheduleRepository
+                .findByClassIdOrderByDayOfWeekAscStartTimeAsc(classroom.getId()).stream()
+                .collect(Collectors.toMap(ClassWeeklySchedule::getId, s -> s));
+        for (ClassSession session : sessionRepository.findFutureCancelledByClassStatus(classroom.getId(), Instant.now())) {
+            LocalDate date = session.getStartsAt().atZone(zone).toLocalDate();
+            if (classroom.getEndDate() != null && date.isAfter(classroom.getEndDate())) {
+                continue;
+            }
+            if (session.getWeeklyScheduleId() != null) {
+                ClassWeeklySchedule slot = slots.get(session.getWeeklyScheduleId());
+                if (slot == null || slot.getEffectiveFrom().isAfter(date)
+                        || (slot.getEffectiveUntil() != null && slot.getEffectiveUntil().isBefore(date))) {
+                    continue;
+                }
+            }
+            session.setSessionStatus(ClassSession.Status.SCHEDULED);
+            session.setCancellationReason(null);
+            session.setCancelledAt(null);
+            session.setCancelledByClassStatus(false);
+        }
+        sessionRepository.flush();
     }
 
     /** Issues a new unique 6-character join code for the class. */

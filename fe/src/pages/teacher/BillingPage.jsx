@@ -249,6 +249,20 @@ export default function BillingPage() {
                         ` · ${money(b.currentPlan.lockedPriceAmount)}/${CYCLE[b.currentPlan.billingCycle] ?? 'kỳ'} (giữ giá đến hết kỳ)`}
                     </p>
                   </CardBody>
+                  {b.currentPlan.lapsedPlanName && (
+                    <CardBody className="flex flex-col gap-2 border-t border-line sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-sm text-warning">
+                        Gói {b.currentPlan.lapsedPlanName} đã hết hạn ngày {date(b.currentPlan.lapsedAt)} — tài khoản đang dùng giới hạn gói{' '}
+                        {b.currentPlan.planName}.
+                      </p>
+                      <Button
+                        size="sm"
+                        onClick={() => document.getElementById('plans')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      >
+                        Gia hạn
+                      </Button>
+                    </CardBody>
+                  )}
                 </Card>
               </Reveal>
               <Reveal variant="app">
@@ -269,7 +283,7 @@ export default function BillingPage() {
                   />
                 </Reveal>
               )}
-              <RevealGroup className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+              <RevealGroup id="plans" className="grid scroll-mt-20 grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
                 {b.plans.map((plan) => (
                   <RevealItem key={plan.planCode} variant="app">
                     <PlanOption

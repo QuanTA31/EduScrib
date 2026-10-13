@@ -131,4 +131,20 @@ class TenantIsolationTest extends IntegrationTest {
         mockMvc.perform(get("/api/v1/teacher/classes"))
                 .andExpect(status().isUnauthorized());
     }
+
+    /** Teacher B gets 404 when changing the status of A's class or reading A's session attendance; A's data is untouched. */
+    @Test
+    void teacherCannotChangeClassStatusOfAnotherTeacher() throws Exception {
+        SessionResponse session = sessionService.classSessions(teacherA, classOfA.id()).getFirst();
+        mockMvc.perform(post("/api/v1/teacher/classes/{id}/status", classOfA.id()).header("Authorization", tokenB)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/teacher/classes/{id}/status", classOfA.id()).header("Authorization", tokenB)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PAUSED\"}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/teacher/sessions/{id}/attendance", session.id()).header("Authorization", tokenB))
+                .andExpect(status().isNotFound());
+        org.assertj.core.api.Assertions.assertThat(classroomService.getClass(teacherA, classOfA.id()).classStatus().name())
+                .isEqualTo("ACTIVE");
+    }
 }

@@ -77,6 +77,10 @@ class AccountFeaturesTest extends IntegrationTest {
     @Autowired
     private SubscriptionBillingService billingService;
     @Autowired
+    private org.example.be.service.subscription.PlanQuotaService planQuotaService;
+    @Autowired
+    private org.example.be.service.administration.AdminService adminService;
+    @Autowired
     private EmailDeliveryRepository emailRepository;
     @Autowired
     private UserRepository userRepository;
@@ -225,6 +229,89 @@ class AccountFeaturesTest extends IntegrationTest {
 
         PaymentRequestResponse renewal = billingService.requestPlan(teacher, "STUDIO", "MONTHLY");
         assertThat(renewal.coveredPeriodStart()).isEqualTo(confirmed.coveredPeriodEnd());
+    }
+
+    /** Buys STUDIO for a teacher, adds a STUDIO-only feature and limit, and returns the teacher id. */
+    private Long teacherWithPaidPlan() {
+        Long adminId = jdbc.sql("select id from identity.users where role = 'ADMIN'").query(Long.class).single();
+        boolean hasPrice = jdbc.sql("select count(*) from subscription.subscription_plan_prices p join subscription.subscription_plans s on s.id = p.plan_id where s.plan_code = 'STUDIO' and p.billing_cycle = 'MONTHLY'")
+                .query(Long.class).single() > 0;
+        if (!hasPrice) {
+            subscriptionService.addPrice(adminId, "STUDIO", new PlanPriceRequest("MONTHLY", 399_000L, null));
+        }
+        jdbc.sql("insert into subscription.subscription_plan_features (plan_id, feature_code) select id, 'F1_TEST_FEATURE' from subscription.subscription_plans where plan_code = 'STUDIO' on conflict do nothing").update();
+        jdbc.sql("delete from subscription.subscription_plan_limits where limit_code = 'MAX_OPEN_CLASSES' and plan_id in (select id from subscription.subscription_plans where plan_code in ('STUDIO', 'FREE'))").update();
+        jdbc.sql("insert into subscription.subscription_plan_limits (plan_id, limit_code, limit_value) select id, 'MAX_OPEN_CLASSES', case when plan_code = 'FREE' then 3 else 500 end from subscription.subscription_plans where plan_code in ('STUDIO', 'FREE')").update();
+        Long teacher = createTeacher("Giáo viên gói");
+        PaymentRequestResponse request = billingService.requestPlan(teacher, "STUDIO", "MONTHLY");
+        billingService.confirm(adminId, request.id(), "FT-F1");
+        return teacher;
+    }
+
+    /** Pushes the teacher's paid period into the past without running the expiry job. */
+    private void lapseSubscription(Long teacher) {
+        jdbc.sql("update subscription.teacher_subscriptions set current_period_start = now() - interval '31 days', current_period_end = now() - interval '1 hour' where teacher_id = ?")
+                .param(teacher).update();
+    }
+
+    /** A plan whose period has ended counts as the default plan at once, even before the job runs. */
+    @Test
+    void lapsedPaidPlanFallsBackToDefaultPlanBeforeTheJobRuns() {
+        Long teacher = teacherWithPaidPlan();
+        assertThat(subscriptionService.hasFeature(teacher, "F1_TEST_FEATURE")).isTrue();
+        assertThat(subscriptionService.limitFor(teacher, "MAX_OPEN_CLASSES")).isEqualTo(500L);
+        lapseSubscription(teacher);
+
+        var plan = subscriptionService.teacherPlan(teacher);
+        assertThat(plan.planCode()).isEqualTo("FREE");
+        assertThat(plan.lapsedPlanName()).isNotNull();
+        assertThat(plan.lapsedAt()).isNotNull();
+        assertThat(subscriptionService.limitFor(teacher, "MAX_OPEN_CLASSES")).isEqualTo(3L);
+        assertThat(subscriptionService.hasFeature(teacher, "F1_TEST_FEATURE")).isFalse();
+        assertThat(planQuotaService.usage(teacher).planCode()).isEqualTo("FREE");
+    }
+
+    /** The admin overview and user list no longer show a lapsed teacher on the paid plan. */
+    @Test
+    void lapsedPaidPlanIsNotCountedInAdminViews() {
+        Long teacher = teacherWithPaidPlan();
+        long studioBefore = adminService.overview().subscribersByPlan().getOrDefault("STUDIO", 0L);
+        lapseSubscription(teacher);
+        long studioAfter = adminService.overview().subscribersByPlan().getOrDefault("STUDIO", 0L);
+        assertThat(studioAfter).isEqualTo(studioBefore - 1);
+        var users = adminService.users(UserRole.TEACHER, "Giáo viên gói", 0, 50);
+        assertThat(users.content()).filteredOn(u -> u.id().equals(teacher)).singleElement()
+                .extracting(u -> u.planCode()).isEqualTo("FREE");
+    }
+
+    /** The startup expiry marks the row EXPIRED, notifies the teacher and keeps the lapsed plan name. */
+    @Test
+    void expireOnStartupMarksLapsedSubscriptionExpiredAndNotifies() {
+        Long teacher = teacherWithPaidPlan();
+        lapseSubscription(teacher);
+        billingService.expireOnStartup();
+        String status = jdbc.sql("select subscription_status from subscription.teacher_subscriptions where teacher_id = ? order by id desc limit 1")
+                .param(teacher).query(String.class).single();
+        assertThat(status).isEqualTo("EXPIRED");
+        long notifications = jdbc.sql("select count(*) from notification.notifications where user_id = ? and notification_type = 'SUBSCRIPTION_EXPIRED'")
+                .param(teacher).query(Long.class).single();
+        assertThat(notifications).isEqualTo(1L);
+        var plan = subscriptionService.teacherPlan(teacher);
+        assertThat(plan.planCode()).isEqualTo("FREE");
+        assertThat(plan.lapsedPlanName()).isNotNull();
+    }
+
+    /** An active plan exposes the period end as an Instant equal to the DB value and no lapsed plan. */
+    @Test
+    void activePlanExposesPeriodEndAsInstantAndNoLapsedPlan() {
+        Long teacher = teacherWithPaidPlan();
+        var plan = subscriptionService.teacherPlan(teacher);
+        Instant expected = jdbc.sql("select current_period_end from subscription.teacher_subscriptions where teacher_id = ? and subscription_status = 'ACTIVE'")
+                .param(teacher).query(java.sql.Timestamp.class).single().toInstant();
+        assertThat(plan.planCode()).isEqualTo("STUDIO");
+        assertThat(plan.currentPeriodEnd()).isEqualTo(expected);
+        assertThat(plan.lapsedPlanName()).isNull();
+        assertThat(plan.lapsedAt()).isNull();
     }
 
     /** The admin's internal note stays on admin endpoints; the submitter sees status and replies only. */

@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -35,6 +36,10 @@ public class SubscriptionService {
     /** Limit codes allowed by the subscription_plan_limits check constraint (V1). */
     private static final List<String> LIMIT_CODES = List.of("MAX_ACTIVE_STUDENTS", "MAX_OPEN_CLASSES", "MAX_STORAGE_BYTES",
             "MAX_RECEIPTS_PER_MONTH", "MAX_REPORT_TEMPLATES", "MAX_REPORT_TEMPLATE_BYTES");
+
+    /** Predicate (columns unqualified or via the alias in front) for a subscription row that is currently in effect. */
+    private static final String EFFECTIVE = "subscription_status in ('TRIAL', 'ACTIVE') "
+            + "and (current_period_end is null or current_period_end > now())";
 
     private final JdbcClient jdbc;
     private final NotificationService notificationService;
@@ -68,29 +73,51 @@ public class SubscriptionService {
                 .list();
     }
 
-    /** Teacher's active plan (or the default plan) with limits and usage counters. */
+    /**
+     * Teacher's effective plan (or the default plan) with limits and usage counters. A subscription whose paid period
+     * has ended no longer counts, even before the daily job marks it expired; in that case {@code lapsedPlanName} and
+     * {@code lapsedAt} describe the plan that ended within the last 30 days.
+     */
     @Transactional(readOnly = true)
     public TeacherPlanResponse teacherPlan(Long teacherId) {
         Map<String, Object> plan = jdbc.sql("""
-                        select s.plan_id, p.plan_code, p.plan_name, s.billing_cycle, s.locked_price_amount,
+                        select s.plan_id, p.plan_code, p.plan_name, p.is_default_plan, s.billing_cycle, s.locked_price_amount,
                                s.current_period_end
                         from subscription.teacher_subscriptions s
                         join subscription.subscription_plans p on p.id = s.plan_id
-                        where s.teacher_id = ? and s.subscription_status in ('TRIAL', 'ACTIVE')
-                        """)
+                        where s.teacher_id = ? and s.%s
+                        """.formatted(EFFECTIVE))
                 .param(teacherId).query().listOfRows().stream().findFirst()
                 .orElseGet(() -> jdbc.sql("""
-                                select id as plan_id, plan_code, plan_name, null as billing_cycle,
+                                select id as plan_id, plan_code, plan_name, is_default_plan, null as billing_cycle,
                                        null as locked_price_amount, null as current_period_end
                                 from subscription.subscription_plans where is_default_plan
                                 """).query().singleRow());
         Long planId = ((Number) plan.get("plan_id")).longValue();
         Map<String, Object> usage = jdbc.sql("select * from subscription.teacher_usage_counters_view where teacher_id = ?")
                 .param(teacherId).query().singleRow();
+        String lapsedPlanName = null;
+        Instant lapsedAt = null;
+        if (Boolean.TRUE.equals(plan.get("is_default_plan"))) {
+            Map<String, Object> lapsed = jdbc.sql("""
+                            select p.plan_name, s.current_period_end
+                            from subscription.teacher_subscriptions s
+                            join subscription.subscription_plans p on p.id = s.plan_id
+                            where s.teacher_id = ? and not p.is_default_plan
+                              and s.subscription_status in ('TRIAL', 'ACTIVE', 'EXPIRED')
+                              and s.current_period_end <= now() and s.current_period_end > now() - interval '30 days'
+                            order by s.current_period_end desc limit 1
+                            """)
+                    .param(teacherId).query().listOfRows().stream().findFirst().orElse(null);
+            if (lapsed != null) {
+                lapsedPlanName = (String) lapsed.get("plan_name");
+                lapsedAt = ((Timestamp) lapsed.get("current_period_end")).toInstant();
+            }
+        }
         return new TeacherPlanResponse((String) plan.get("plan_code"), (String) plan.get("plan_name"),
                 (String) plan.get("billing_cycle"), (Long) plan.get("locked_price_amount"),
-                plan.get("current_period_end") == null ? null : plan.get("current_period_end").toString(),
-                limits(planId), usage);
+                plan.get("current_period_end") == null ? null : ((Timestamp) plan.get("current_period_end")).toInstant(),
+                limits(planId), usage, lapsedPlanName, lapsedAt);
     }
 
     /** Returns the limit value (null = unlimited) of the teacher's current plan. */
@@ -101,9 +128,9 @@ public class SubscriptionService {
                         from subscription.subscription_plan_limits l
                         where l.limit_code = ? and l.plan_id = coalesce(
                           (select plan_id from subscription.teacher_subscriptions
-                           where teacher_id = ? and subscription_status in ('TRIAL', 'ACTIVE')),
+                           where teacher_id = ? and %s),
                           (select id from subscription.subscription_plans where is_default_plan))
-                        """)
+                        """.formatted(EFFECTIVE))
                 .params(limitCode, teacherId)
                 .query(Long.class).optional().orElse(null);
     }
@@ -123,9 +150,9 @@ public class SubscriptionService {
         Map<String, Object> row = jdbc.sql("""
                         select p.plan_code, p.plan_name, p.plan_description, p.is_active,
                           (select count(*) from subscription.teacher_subscriptions s
-                           where s.plan_id = p.id and s.subscription_status in ('TRIAL', 'ACTIVE')) as subscriber_count
+                           where s.plan_id = p.id and s.%s) as subscriber_count
                         from subscription.subscription_plans p where p.id = ?
-                        """).param(planId).query().singleRow();
+                        """.formatted(EFFECTIVE)).param(planId).query().singleRow();
         List<PlanPriceResponse> prices = jdbc.sql("""
                         select id, billing_cycle, price_amount, effective_from, announced_at, cancelled_at
                         from subscription.subscription_plan_prices where plan_id = ? order by effective_from desc
@@ -271,9 +298,9 @@ public class SubscriptionService {
                         select count(*) from subscription.subscription_plan_features f
                         where f.feature_code = ? and f.is_enabled and f.plan_id = coalesce(
                           (select plan_id from subscription.teacher_subscriptions
-                           where teacher_id = ? and subscription_status in ('TRIAL', 'ACTIVE')),
+                           where teacher_id = ? and %s),
                           (select id from subscription.subscription_plans where is_default_plan))
-                        """)
+                        """.formatted(EFFECTIVE))
                 .params(featureCode, teacherId).query(Long.class).single() > 0;
     }
 

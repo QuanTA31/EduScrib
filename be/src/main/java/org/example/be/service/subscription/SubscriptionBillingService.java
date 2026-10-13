@@ -16,7 +16,9 @@ import org.example.be.dto.subscription.SubscriptionDtos.PaymentAddonLineResponse
 import org.example.be.dto.subscription.SubscriptionDtos.PaymentRequestResponse;
 import org.example.be.dto.subscription.SubscriptionDtos.PendingPlanPayment;
 import org.example.be.dto.subscription.SubscriptionDtos.StorageAddonOfferResponse;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -523,6 +525,20 @@ public class SubscriptionBillingService {
             if (reminded + expired + addonsReminded + addonsExpired > 0) {
                 log.info("Subscriptions: {} renewal reminders, {} expired; storage add-ons: {} reminders, {} expired",
                         reminded, expired, addonsReminded, addonsExpired);
+            }
+        });
+    }
+
+    /**
+     * Runs only the expiry step once when the application is ready, so lapsed paid plans are moved back to Free (and the
+     * teacher notified) without waiting for the 07:30 job.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void expireOnStartup() {
+        jobLock.runExclusively("subscription-daily", () -> {
+            Integer expired = transactions.execute(status -> expireEndedSubscriptions());
+            if (expired != null && expired > 0) {
+                log.info("Subscriptions: {} expired at startup", expired);
             }
         });
     }

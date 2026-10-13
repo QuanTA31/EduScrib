@@ -71,4 +71,14 @@ public interface ClassSessionRepository extends JpaRepository<ClassSession, Long
               and s.startsAt >= :from
             """)
     List<ClassSession> findFutureScheduled(Long classId, Instant from);
+
+    /** Future sessions of a class that were cancelled because the class was paused/ended (restored on re-open). */
+    @Query("""
+            select s from ClassSession s
+            where s.classId = :classId and s.deletedAt is null
+              and s.sessionStatus = org.example.be.entity.classroom.ClassSession.Status.CANCELLED
+              and s.cancelledByClassStatus = true
+              and s.startsAt >= :from
+            """)
+    List<ClassSession> findFutureCancelledByClassStatus(Long classId, Instant from);
 }

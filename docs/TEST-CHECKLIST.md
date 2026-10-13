@@ -231,7 +231,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Tạo lớp trùng giờ lớp khác → vẫn tạo (chỉ cảnh báo).
 
 ### 6.3. Chi tiết lớp — `/app/classes/:classId`
-Đầu trang: breadcrumb "Lớp học" → `/app/classes`; badge trạng thái, "Mã lớp: XXX" (sao chép), sĩ số, học phí; nút "Điểm danh buổi học" (→ tab Buổi học), "Thêm học viên" (→ tab Học viên).
+Đầu trang: breadcrumb "Lớp học" → `/app/classes`; badge trạng thái, "Mã lớp: XXX" (sao chép), sĩ số, học phí; nút "Điểm danh buổi học" (mở thẳng modal điểm danh của buổi hôm nay / buổi gần nhất chưa điểm danh, không có thì → tab Buổi học), "Thêm học viên" (→ tab Học viên).
 
 **Tab Tổng quan**
 - [ ] "Sửa" → modal Sửa thông tin lớp (không có phần lịch) → lưu.
@@ -258,9 +258,12 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 
 **Tab Bảng điểm** — xem mục 6.7.
 
+- [ ] Tạm dừng lớp rồi "Mở lại lớp": các buổi tương lai bị huỷ do tạm dừng quay lại "Đã lên lịch"; buổi GV tự huỷ vẫn huỷ. Tab Buổi học: nhóm "Chưa điểm danh" (14 ngày gần nhất) ở đầu danh sách + dòng "N buổi chưa điểm danh".
+
 ### 6.4. Modal điểm danh (dùng chung ở chi tiết lớp và `/app/schedule`)
 - [ ] Tiêu đề lớp · ngày, giờ, loại buổi, phòng. Sửa "Nội dung buổi học", "Phòng học", "Ghi chú".
-- [ ] Mỗi HV 4 nút: Có / Trễ / Phép / Vắng; "Tất cả có mặt"; đếm "N học viên chưa điểm danh".
+- [ ] Mỗi HV 4 nút: Có / Trễ / Phép / Vắng; "Tất cả có mặt" chỉ điền HV chưa chọn và bỏ qua HV tạm nghỉ (badge "Tạm nghỉ"); HV có đơn nghỉ đã duyệt hiện sẵn "Phép"; đếm "N học viên chưa điểm danh" (không tính HV tạm nghỉ).
+- [ ] Mobile: danh sách HV nằm trên cùng, khối "Nội dung & ghi chú buổi" gập sẵn, "Huỷ buổi học" ở cuối thân modal.
 - [ ] HV có đơn xin nghỉ: badge "Xin nghỉ · Chờ duyệt", lý do, nút "Duyệt" / "Từ chối".
 - [ ] "Lưu điểm danh" → buổi chuyển "Đã điểm danh", số liệu chuyên cần cập nhật.
 - [ ] "Huỷ buổi học" (chỉ khi chưa điểm danh ai) → lý do (tuỳ chọn) → "Xác nhận huỷ" → buổi CANCELLED; mở lại → "Khôi phục buổi học".
@@ -425,7 +428,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] "Báo cáo đã xuất" (giữ 24 giờ): trạng thái, "Tải" / "Hết hạn" / lỗi.
 
 ### 12.3. Gói & thanh toán — `/app/billing` (liên quan AD 14.5)
-- [ ] Thẻ gói hiện tại (hiệu lực đến, giá đang giữ).
+- [ ] Thẻ gói hiện tại (hiệu lực đến, giá đang giữ). Gói trả phí quá `current_period_end`: thẻ hiện Free + dòng "Gói X đã hết hạn ngày …" và nút "Gia hạn" (cuộn tới danh sách gói); `/app/settings` có dòng tương tự.
 - [ ] Các gói: giới hạn, tính năng, badge "Đang dùng"; "Chọn gói tháng"/"Chọn gói năm" hoặc "Gia hạn 1 tháng/1 năm" → tạo yêu cầu → thẻ "Yêu cầu đang chờ thanh toán": QR VietQR, ngân hàng, STK, chủ TK, số tiền, nội dung CK (`ES…`), kỳ sử dụng; "Huỷ yêu cầu".
 - [ ] Đang có yêu cầu chờ → nút mua khác bị khoá. Thầy Đức: đã có yêu cầu Basic đang chờ.
 - [ ] "Lịch sử thanh toán": trạng thái Chờ xác nhận / Đã xác nhận / Không thành công (+ ghi chú AD).

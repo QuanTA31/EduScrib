@@ -133,6 +133,7 @@ public class SessionService {
         session.setSessionStatus(ClassSession.Status.CANCELLED);
         session.setCancellationReason(reason);
         session.setCancelledAt(Instant.now());
+        session.setCancelledByClassStatus(false);
         return toResponses(List.of(session)).getFirst();
     }
 
@@ -143,6 +144,7 @@ public class SessionService {
         session.setSessionStatus(ClassSession.Status.SCHEDULED);
         session.setCancellationReason(null);
         session.setCancelledAt(null);
+        session.setCancelledByClassStatus(false);
         return toResponses(List.of(session)).getFirst();
     }
 
@@ -177,7 +179,8 @@ public class SessionService {
             AbsenceRequest r = requests.get(e.getId());
             return new AttendanceRowResponse(e.getId(), e.getStudentId(), student.getDisplayName(), student.hasAccount(),
                     a != null ? a.getAttendanceStatus() : null, a != null ? a.getNote() : null, codes.get(e.getStudentId()),
-                    r == null ? null : new AbsenceRequestBrief(r.getId(), r.getRequestStatus(), r.getReason()));
+                    r == null ? null : new AbsenceRequestBrief(r.getId(), r.getRequestStatus(), r.getReason()),
+                    e.getEnrollmentStatus());
         }).sorted(Comparator.comparing(AttendanceRowResponse::displayName)).toList();
     }
 

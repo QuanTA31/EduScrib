@@ -65,6 +65,10 @@ public class ClassSession extends BaseEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** True when the session was cancelled because the class was paused/ended; such sessions are restored on re-open. */
+    @Column(name = "cancelled_by_class_status", nullable = false)
+    private boolean cancelledByClassStatus;
+
     /** Room of this session; null means the class location. */
     @Column(length = 200)
     private String location;

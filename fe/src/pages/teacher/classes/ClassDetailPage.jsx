@@ -225,7 +225,11 @@ function Overview({ c }) {
                 </Button>
               )}
               {c.classStatus === 'PAUSED' && (
-                <Button variant="solid" size="sm" onClick={() => setStatus('ACTIVE', 'Lớp hoạt động lại, lịch học đã được tạo tiếp')}>
+                <Button
+                  variant="solid"
+                  size="sm"
+                  onClick={() => setStatus('ACTIVE', 'Lớp hoạt động lại — các buổi bị huỷ do tạm dừng đã được khôi phục')}
+                >
                   Mở lại lớp
                 </Button>
               )}
@@ -258,18 +262,41 @@ function Overview({ c }) {
   )
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Finished, non-cancelled sessions of the last 14 days with no attendance yet, newest first (max 10). */
+function unmarkedSessions(list, now) {
+  return list
+    .filter((s) => s.sessionStatus !== 'CANCELLED' && s.attendanceCount === 0)
+    .filter((s) => new Date(s.endsAt).getTime() < now && new Date(s.endsAt).getTime() >= now - 14 * DAY_MS)
+    .sort((a, b) => new Date(b.startsAt) - new Date(a.startsAt))
+    .slice(0, 10)
+}
+
+/** Session the hero attendance button opens: today's closest session, else the latest unmarked one, else null. */
+function pickAttendanceTarget(list, now) {
+  const today = new Date(now).toDateString()
+  const todays = list.filter((s) => s.sessionStatus !== 'CANCELLED' && new Date(s.startsAt).toDateString() === today)
+  const upcoming = todays.filter((s) => new Date(s.endsAt).getTime() >= now).sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt))
+  if (upcoming.length) return upcoming[0]
+  const past = todays.sort((a, b) => new Date(b.startsAt) - new Date(a.startsAt))
+  if (past.length) return past[0]
+  return unmarkedSessions(list, now)[0] ?? null
+}
+
 function Sessions({ c }) {
   const sessions = useClassSessions(c.id)
   const [selected, setSelected] = useState(null)
   const [adding, setAdding] = useState(false)
   const [showPast, setShowPast] = useState(false)
   const [now] = useState(() => Date.now())
+  const missing = sessions.data ? unmarkedSessions(sessions.data, now).length : 0
 
   return (
     <Card>
       <CardHeader
         title="Buổi học"
-        subtitle="Buổi học được tạo tự động theo lịch tuần (8 tuần tới)."
+        subtitle={`Buổi học được tạo tự động theo lịch tuần (8 tuần tới).${missing > 0 ? ` · ${missing} buổi chưa điểm danh` : ''}`}
         actions={
           <>
             <Button variant="ghost" size="sm" onClick={() => setShowPast((v) => !v)}>
@@ -283,9 +310,14 @@ function Sessions({ c }) {
       />
       <QueryState query={sessions}>
         {(list) => {
-          const rows = list
-            .filter((s) => (showPast ? new Date(s.startsAt).getTime() < now : new Date(s.endsAt).getTime() >= now))
-            .sort((a, b) => (showPast ? new Date(b.startsAt) - new Date(a.startsAt) : new Date(a.startsAt) - new Date(b.startsAt)))
+          const unmarked = showPast ? [] : unmarkedSessions(list, now)
+          const unmarkedIds = new Set(unmarked.map((s) => s.id))
+          const rows = [
+            ...unmarked,
+            ...list
+              .filter((s) => (showPast ? new Date(s.startsAt).getTime() < now : new Date(s.endsAt).getTime() >= now))
+              .sort((a, b) => (showPast ? new Date(b.startsAt) - new Date(a.startsAt) : new Date(a.startsAt) - new Date(b.startsAt))),
+          ]
           return (
             <>
               <DataTable
@@ -318,7 +350,16 @@ function Sessions({ c }) {
                     ),
                   },
                   { key: 'attendance', header: 'Điểm danh', render: (s) => (s.attendanceCount ? `${s.attendanceCount} học viên` : '—') },
-                  { key: 'status', header: 'Trạng thái', render: (s) => <StatusBadge status={SESSION_STATUS[s.sessionStatus]} /> },
+                  {
+                    key: 'status',
+                    header: 'Trạng thái',
+                    render: (s) =>
+                      unmarkedIds.has(s.id) ? (
+                        <Badge tone="warning">Chưa điểm danh</Badge>
+                      ) : (
+                        <StatusBadge status={SESSION_STATUS[s.sessionStatus]} />
+                      ),
+                  },
                 ]}
               />
               <SessionFormModal
@@ -503,52 +544,59 @@ function Tuition({ c }) {
 }
 
 function ClassHero({ c, onTab }) {
+  const sessions = useClassSessions(c.id)
+  const [now] = useState(() => Date.now())
+  const [marking, setMarking] = useState(null)
+  const target = sessions.data ? pickAttendanceTarget(sessions.data, now) : null
   const copyCode = () => navigator.clipboard?.writeText(c.joinCode).then(() => toast.success('Đã sao chép mã lớp'))
   return (
-    <Reveal variant="app" className="surface mb-6 rounded-3xl p-5 md:p-7">
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={CLASS_STATUS[c.classStatus]} />
-            {c.joinCode && (
-              <button
-                type="button"
-                onClick={copyCode}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[#f1f5f9] px-3 md:min-h-7 text-xs font-bold text-ink hover:bg-primary-soft"
-              >
-                Mã lớp: {c.joinCode} <Copy className="size-3.5" strokeWidth={2} />
-              </button>
-            )}
-            <Badge tone="primary">
-              <Users className="size-3.5" strokeWidth={2} /> {c.studentCount}
-              {c.capacity ? `/${c.capacity}` : ''} học viên
-            </Badge>
-            {c.tuitionPolicy && (
-              <Badge tone="accent">
-                <Banknote className="size-3.5" strokeWidth={2} />
-                {feeLabel(c.tuitionPolicy.feeModel, c.tuitionPolicy.feeAmount, c.tuitionPolicy.packageSessionCount)}
+    <>
+      <Reveal variant="app" className="surface mb-6 rounded-3xl p-5 md:p-7">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={CLASS_STATUS[c.classStatus]} />
+              {c.joinCode && (
+                <button
+                  type="button"
+                  onClick={copyCode}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[#f1f5f9] px-3 md:min-h-7 text-xs font-bold text-ink hover:bg-primary-soft"
+                >
+                  Mã lớp: {c.joinCode} <Copy className="size-3.5" strokeWidth={2} />
+                </button>
+              )}
+              <Badge tone="primary">
+                <Users className="size-3.5" strokeWidth={2} /> {c.studentCount}
+                {c.capacity ? `/${c.capacity}` : ''} học viên
               </Badge>
-            )}
+              {c.tuitionPolicy && (
+                <Badge tone="accent">
+                  <Banknote className="size-3.5" strokeWidth={2} />
+                  {feeLabel(c.tuitionPolicy.feeModel, c.tuitionPolicy.feeAmount, c.tuitionPolicy.packageSessionCount)}
+                </Badge>
+              )}
+            </div>
+            <h1 className="mt-3 text-[1.75rem] leading-tight font-extrabold tracking-tight text-ink md:text-[2.5rem]">
+              {c.className}
+              {(c.subjectName || c.gradeLevel) && (
+                <span className="font-semibold text-ink-muted"> ({[c.subjectName, c.gradeLevel].filter(Boolean).join(' · ')})</span>
+              )}
+            </h1>
           </div>
-          <h1 className="mt-3 text-[1.75rem] leading-tight font-extrabold tracking-tight text-ink md:text-[2.5rem]">
-            {c.className}
-            {(c.subjectName || c.gradeLevel) && (
-              <span className="font-semibold text-ink-muted"> ({[c.subjectName, c.gradeLevel].filter(Boolean).join(' · ')})</span>
-            )}
-          </h1>
+          {['ACTIVE', 'PAUSED'].includes(c.classStatus) && (
+            <div className="flex flex-wrap gap-2 lg:shrink-0">
+              <Button onClick={() => (target ? setMarking(target) : onTab('sessions'))}>
+                <CalendarCheck className="size-4" strokeWidth={2} /> Điểm danh buổi học
+              </Button>
+              <Button variant="secondary" onClick={() => onTab('students')}>
+                <UserPlus className="size-4" strokeWidth={2} /> Thêm học viên
+              </Button>
+            </div>
+          )}
         </div>
-        {['ACTIVE', 'PAUSED'].includes(c.classStatus) && (
-          <div className="flex flex-wrap gap-2 lg:shrink-0">
-            <Button onClick={() => onTab('sessions')}>
-              <CalendarCheck className="size-4" strokeWidth={2} /> Điểm danh buổi học
-            </Button>
-            <Button variant="secondary" onClick={() => onTab('students')}>
-              <UserPlus className="size-4" strokeWidth={2} /> Thêm học viên
-            </Button>
-          </div>
-        )}
-      </div>
-    </Reveal>
+      </Reveal>
+      <AttendanceModal session={marking} onClose={() => setMarking(null)} />
+    </>
   )
 }
 

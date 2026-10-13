@@ -149,7 +149,8 @@ public class PlanQuotaService {
                         select p.id, p.plan_code, p.plan_name from subscription.subscription_plans p
                         where p.id = coalesce(
                           (select plan_id from subscription.teacher_subscriptions
-                           where teacher_id = ? and subscription_status in ('TRIAL', 'ACTIVE')),
+                           where teacher_id = ? and subscription_status in ('TRIAL', 'ACTIVE')
+                             and (current_period_end is null or current_period_end > now())),
                           (select id from subscription.subscription_plans where is_default_plan))
                         """).param(teacherId).query().singleRow();
         Map<String, Long> limits = new HashMap<>();
