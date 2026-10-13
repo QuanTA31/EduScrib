@@ -26,7 +26,16 @@ public final class ReportingDtos {
     public record TemplateGuideResponse(List<SourceSpec> sources, Long maxTemplates, Long maxTemplateBytes, long usedTemplates) {
     }
 
-    public record ExportRequest(Long classId, Long testId, LocalDate from, LocalDate to) {
+    /**
+     * componentIds: grade components for a GRADES report, in the order of the template columns component_1..N (at most
+     * 10); null/empty = the grade book order. Ignored by other data sources.
+     */
+    public record ExportRequest(Long classId, Long testId, LocalDate from, LocalDate to, List<Long> componentIds) {
+
+        /** Request without chosen grade components (kept for existing callers). */
+        public ExportRequest(Long classId, Long testId, LocalDate from, LocalDate to) {
+            this(classId, testId, from, to, null);
+        }
     }
 
     public record ExportResponse(Long id, Long templateId, String templateName, ReportExport.Status status,

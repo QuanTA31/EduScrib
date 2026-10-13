@@ -8,6 +8,8 @@ import org.example.be.service.classroom.ClassroomAccess;
 import org.example.be.config.EduscribProperties;
 import org.example.be.exception.ApiException;
 import org.example.be.entity.reporting.ReportTemplate.DataSource;
+import org.example.be.entity.grading.GradeComponent;
+import org.example.be.service.grading.GradePeriods;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,9 +21,12 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Data behind report templates. Each source lists its fields here — the same list validates uploaded templates
@@ -38,7 +43,11 @@ public class ReportDataService {
                              List<Field> singles, List<Field> rowFields) {
     }
 
-    public record ReportParams(Long classId, Long testId, LocalDate from, LocalDate to) {
+    /**
+     * Report parameters; componentIds (GRADES only) are the chosen grade components in column order component_1..N,
+     * null/empty = grade book order.
+     */
+    public record ReportParams(Long classId, Long testId, LocalDate from, LocalDate to, List<Long> componentIds) {
     }
 
     public record ReportData(Map<String, Object> singles, List<Map<String, Object>> rows) {
@@ -90,6 +99,7 @@ public class ReportDataService {
         for (int i = 1; i <= MAX_COMPONENTS; i++) {
             gradeSingles.add(new Field("component_" + i + ".name", "Tên đầu điểm thứ " + i));
             gradeSingles.add(new Field("component_" + i + ".weight", "Trọng số đầu điểm thứ " + i + " (%)"));
+            gradeSingles.add(new Field("component_" + i + ".period", "Kỳ của đầu điểm thứ " + i));
             gradeRows.add(new Field("row.component_" + i, "Điểm đầu điểm thứ " + i));
         }
         gradeRows.add(new Field("row.final_score", "Điểm tổng"));
@@ -148,7 +158,7 @@ public class ReportDataService {
             case CLASS_ROSTER -> roster(classroom);
             case ATTENDANCE -> attendance(classroom, from, to, zone, singles);
             case TUITION -> tuition(classroom, from, to, singles);
-            case GRADES -> grades(classroom, singles);
+            case GRADES -> grades(classroom, params.componentIds(), singles);
             case TEST_RESULTS -> testResults(teacherId, params, singles);
         };
         for (int i = 0; i < rows.size(); i++) {
@@ -277,18 +287,29 @@ public class ReportDataService {
         return rows;
     }
 
-    /** Teacher-side grade book (all scores, published or not): the teacher is the one exporting it. */
-    private List<Map<String, Object>> grades(Classroom c, Map<String, Object> singles) {
+    /**
+     * Teacher-side grade book (all scores, published or not): the teacher is the one exporting it. Slot
+     * {@code component_N} is the N-th id of {@code componentIds} (null/empty = the first 10 components in grade book
+     * order); a missing score leaves the cell empty and {@code row.final_score} is never recomputed for the chosen set.
+     *
+     * @throws ApiException 400 for more than 10, duplicate or null ids; 404 when an id is not a live component of the class
+     */
+    private List<Map<String, Object>> grades(Classroom c, List<Long> componentIds, Map<String, Object> singles) {
         List<Map<String, Object>> components = jdbc.sql("""
-                        select id, component_name, weight_percent from grading.grade_components
+                        select id, component_name, weight_percent, period_type, period_start, period_end
+                        from grading.grade_components
                         where class_id = ? and deleted_at is null order by display_order, id
                         """).param(c.getId()).query().listOfRows();
+        List<Map<String, Object>> slots = selectComponents(components, componentIds);
         Map<Long, Integer> indexOf = new LinkedHashMap<>();
-        for (int i = 0; i < Math.min(components.size(), MAX_COMPONENTS); i++) {
-            Map<String, Object> comp = components.get(i);
+        for (int i = 0; i < slots.size(); i++) {
+            Map<String, Object> comp = slots.get(i);
             indexOf.put(((Number) comp.get("id")).longValue(), i + 1);
             singles.put("component_" + (i + 1) + ".name", comp.get("component_name"));
             singles.put("component_" + (i + 1) + ".weight", comp.get("weight_percent"));
+            singles.put("component_" + (i + 1) + ".period", GradePeriods.label(
+                    GradeComponent.PeriodType.valueOf((String) comp.get("period_type")),
+                    asLocalDate(comp.get("period_start")), asLocalDate(comp.get("period_end"))));
         }
         Map<Long, Map<String, Object>> rows = new LinkedHashMap<>();
         jdbc.sql("""
@@ -351,8 +372,47 @@ public class ReportDataService {
         }).list();
     }
 
+    /**
+     * Picks the report slots: the first 10 components in grade book order when nothing is chosen, otherwise exactly
+     * the chosen components in the chosen order. Only components of the already-authorized class are looked up, so an
+     * id of another class or teacher is reported as not found (tenant-safe 404).
+     */
+    private static List<Map<String, Object>> selectComponents(List<Map<String, Object>> components, List<Long> componentIds) {
+        if (componentIds == null || componentIds.isEmpty()) {
+            return components.subList(0, Math.min(components.size(), MAX_COMPONENTS));
+        }
+        if (componentIds.size() > MAX_COMPONENTS) {
+            throw ApiException.badRequest("Chọn tối đa 10 đầu điểm");
+        }
+        // stream check: List.of(...).contains(null) throws instead of returning false
+        if (componentIds.stream().anyMatch(Objects::isNull) || new HashSet<>(componentIds).size() != componentIds.size()) {
+            throw ApiException.badRequest("Mỗi đầu điểm chỉ chọn một lần");
+        }
+        Map<Long, Map<String, Object>> byId = new HashMap<>();
+        for (Map<String, Object> comp : components) {
+            byId.put(((Number) comp.get("id")).longValue(), comp);
+        }
+        List<Map<String, Object>> slots = new ArrayList<>();
+        for (Long id : componentIds) {
+            Map<String, Object> comp = byId.get(id);
+            if (comp == null) {
+                throw ApiException.notFound("đầu điểm");
+            }
+            slots.add(comp);
+        }
+        return slots;
+    }
+
     /** SQL date to LocalDate; null-safe. */
     private static LocalDate toDate(Date date) {
         return date == null ? null : date.toLocalDate();
+    }
+
+    /** A date column read through {@code listOfRows()} (java.sql.Date or LocalDate depending on the driver) to LocalDate. */
+    private static LocalDate asLocalDate(Object value) {
+        if (value instanceof Date date) {
+            return toDate(date);
+        }
+        return value instanceof LocalDate localDate ? localDate : null;
     }
 }

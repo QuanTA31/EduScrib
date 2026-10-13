@@ -38,6 +38,7 @@ import {
 import { errorMessage } from '../../../lib/api.js'
 import { score } from '../../../lib/format.js'
 import { downloadFile } from '../../../lib/download.js'
+import { GRADE_PERIOD_TYPES } from '../../../lib/labels.js'
 
 /** Edits the teacher's remark on one score (kept in the unsaved draft until "Lưu điểm"). */
 function NoteModal({ cell, onSave, onClose }) {
@@ -76,21 +77,102 @@ function NoteModal({ cell, onSave, onClose }) {
   )
 }
 
+const pad2 = (n) => String(n).padStart(2, '0')
+
+/** Period fields of the form → { periodStart, periodEnd } sent to the API (BE normalizes to the whole period). */
+function periodBody(v) {
+  const year = Number(v.periodYear)
+  switch (v.periodType) {
+    case 'DAY':
+    case 'WEEK':
+      return { periodStart: v.periodDate || null, periodEnd: null }
+    case 'MONTH':
+      return { periodStart: year ? `${year}-${pad2(v.periodMonth)}-01` : null, periodEnd: null }
+    case 'QUARTER':
+      return { periodStart: year ? `${year}-${pad2((Number(v.periodQuarter) - 1) * 3 + 1)}-01` : null, periodEnd: null }
+    case 'YEAR':
+      return { periodStart: year ? `${year}-01-01` : null, periodEnd: null }
+    case 'COURSE':
+      return { periodStart: v.periodDate || null, periodEnd: v.periodEnd || null }
+    default:
+      return { periodStart: null, periodEnd: null }
+  }
+}
+
+/** Inputs for the chosen grading period type: a day, month + year, quarter + year, year, or a from–to range. */
+function PeriodInputs({ type, register }) {
+  const yearInput = (id) => <Input id={id} type="number" min="2000" max="2100" inputMode="numeric" {...register('periodYear')} />
+  if (type === 'DAY' || type === 'WEEK') {
+    return (
+      <Field label={type === 'DAY' ? 'Ngày' : 'Một ngày trong tuần'} hint={type === 'WEEK' ? 'Tính từ Thứ 2 đến Chủ nhật' : undefined}>
+        {(id) => <Input id={id} type="date" {...register('periodDate')} />}
+      </Field>
+    )
+  }
+  if (type === 'MONTH' || type === 'QUARTER') {
+    return (
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={type === 'MONTH' ? 'Tháng' : 'Quý'}>
+          {(id) =>
+            type === 'MONTH' ? (
+              <Select id={id} {...register('periodMonth')}>
+                {Array.from({ length: 12 }, (_, i) => (
+                  <option key={i} value={i + 1}>
+                    Tháng {i + 1}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <Select id={id} {...register('periodQuarter')}>
+                {[1, 2, 3, 4].map((q) => (
+                  <option key={q} value={q}>
+                    Quý {q}
+                  </option>
+                ))}
+              </Select>
+            )
+          }
+        </Field>
+        <Field label="Năm">{yearInput}</Field>
+      </div>
+    )
+  }
+  if (type === 'YEAR') return <Field label="Năm">{yearInput}</Field>
+  if (type === 'COURSE') {
+    return (
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Từ ngày">{(id) => <Input id={id} type="date" {...register('periodDate')} />}</Field>
+        <Field label="Đến ngày">{(id) => <Input id={id} type="date" {...register('periodEnd')} />}</Field>
+      </div>
+    )
+  }
+  return null
+}
+
 function ComponentModal({ open, onClose, classId, component }) {
   const create = useCreateComponent(classId)
   const update = useUpdateComponent()
-  const values = useMemo(
-    () => ({
+  const [today] = useState(() => new Date())
+  const values = useMemo(() => {
+    const start = component?.periodStart ?? ''
+    const month = start ? Number(start.slice(5, 7)) : today.getMonth() + 1
+    return {
       componentName: component?.componentName ?? '',
       weightPercent: component?.weightPercent ?? '',
       description: component?.description ?? '',
       sourceType: component?.sourceType ?? 'MANUAL',
       dropLowest: component?.dropLowest ?? false,
-    }),
-    [component],
-  )
+      periodType: component?.periodType ?? 'NONE',
+      periodDate: start,
+      periodEnd: component?.periodEnd ?? '',
+      periodMonth: month,
+      periodQuarter: Math.floor((month - 1) / 3) + 1,
+      periodYear: start ? Number(start.slice(0, 4)) : today.getFullYear(),
+    }
+  }, [component, today])
   const { register, control, handleSubmit, formState } = useForm({ values })
   const attendance = useWatch({ control, name: 'sourceType' }) === 'ATTENDANCE'
+  const periodType = useWatch({ control, name: 'periodType' })
   const onSubmit = (v) => {
     const body = {
       componentName: v.componentName,
@@ -98,6 +180,8 @@ function ComponentModal({ open, onClose, classId, component }) {
       description: v.description || null,
       sourceType: v.sourceType,
       dropLowest: v.sourceType === 'ATTENDANCE' ? false : v.dropLowest,
+      periodType: v.periodType,
+      ...periodBody(v),
     }
     const promise = component
       ? update.mutateAsync({ id: component.id, ...body, displayOrder: component.displayOrder })
@@ -152,6 +236,25 @@ function ComponentModal({ open, onClose, classId, component }) {
             {...register('dropLowest')}
           />
         )}
+        <Field
+          label="Kỳ chấm điểm"
+          hint={
+            attendance
+              ? 'Chỉ là nhãn để chọn khi xuất báo cáo — điểm chuyên cần vẫn tính trên mọi buổi đã điểm danh.'
+              : 'Dùng để chọn đúng đầu điểm khi xuất báo cáo (vd. so sánh tháng 9 và tháng 10). Điểm vẫn tính từ các cột điểm của đầu điểm.'
+          }
+        >
+          {(id) => (
+            <Select id={id} {...register('periodType')}>
+              {Object.entries(GRADE_PERIOD_TYPES).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <PeriodInputs type={periodType} register={register} />
       </form>
     </Modal>
   )
@@ -343,6 +446,7 @@ export default function Gradebook({ classId }) {
                                 {c.componentName} <span className="font-normal text-ink-muted">· {score(c.weightPercent)}%</span>
                               </p>
                               <span className="mt-0.5 flex flex-wrap gap-1">
+                                {c.periodLabel && <Badge tone="info">{c.periodLabel}</Badge>}
                                 <Badge tone={c.published ? 'success' : 'neutral'}>{c.published ? 'Đã công bố' : 'Chưa công bố'}</Badge>
                                 {c.sourceType === 'ATTENDANCE' && (
                                   <Badge tone="info">

@@ -26,6 +26,17 @@ export const ATTENDANCE = {
   ABSENT_UNEXCUSED: { label: 'Vắng không phép', short: 'Vắng', tone: 'danger' },
 }
 
+// Grading period of a grade component ("kỳ chấm điểm")
+export const GRADE_PERIOD_TYPES = {
+  NONE: 'Không theo kỳ',
+  DAY: 'Ngày',
+  WEEK: 'Tuần',
+  MONTH: 'Tháng',
+  QUARTER: 'Quý',
+  YEAR: 'Năm',
+  COURSE: 'Chương trình học',
+}
+
 export const INVOICE_STATUS = {
   DRAFT: { label: 'Nháp', tone: 'neutral' },
   ISSUED: { label: 'Chưa đóng', tone: 'warning' },

@@ -20,6 +20,8 @@ paths:
 | `AssessmentTest` | phân vùng, đáp án, phát hành, chấm lại; dán nhanh + bốc ngẫu nhiên; làm bài bằng link → tự chấm → chuyển điểm; bài chỉ cho học viên của lớp; không lộ đáp án; cô lập tenant |
 | `AccountFeaturesTest` | quên mật khẩu, Google (mock `GoogleTokenVerifier`), 2FA, iCal, gộp hồ sơ, mua gói, dọn tài khoản, góp ý không lộ ghi chú admin |
 | `ReportsAndMaterialsTest`, `ReportPreviewTest` | mẫu Excel + xem trước (có cô lập tenant), báo cáo tháng, tài liệu + tìm kiếm |
+| `GradePeriodsTest` (unit thuần), `GradeComponentPeriodTest` | chuẩn hoá + nhãn kỳ chấm điểm; tạo/sửa đầu điểm có kỳ, giữ kỳ khi `periodType` null, sao chép/mẫu không mang kỳ, cô lập tenant |
+| `ReportGradesTest` | báo cáo nguồn GRADES: chọn đầu điểm theo thứ tự (`componentIds`), `{{component_N.period}}`, ô trống khi thiếu điểm, 400/404, cô lập tenant |
 | `ScreenFeaturesTest` | chức năng V5: chuyên cần, đơn xin nghỉ, học viên, ưu đãi đóng sớm, đề nhiều lớp, bảng điểm (so khớp view DB), zip tài liệu, portfolio/lead, admin + job báo cáo |
 | `RemainingFeaturesTest` | V8: giảm giá cả lớp (+ cô lập), ghi chú điểm + mẫu bảng điểm, yêu cầu xoá dữ liệu, góp ý trùng + ảnh |
 | `AdminToolsTest` | thao tác xử lý sự cố của admin, chạy thử dọn tài khoản không đổi dữ liệu, nhật ký giáo viên cô lập tenant |

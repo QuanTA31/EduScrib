@@ -32,11 +32,23 @@ public final class GradingDtos {
             /** MANUAL (default) or ATTENDANCE; only used when creating the component. */
             GradeComponent.SourceType sourceType,
             /** Null (not sent) keeps the current value on update and means false on create. */
-            Boolean dropLowest) {
+            Boolean dropLowest,
+            /** Grading period; null means NONE on create and keeps the current period on update. */
+            GradeComponent.PeriodType periodType,
+            /** Anchor (any day inside the period) or the first day of a COURSE. */
+            LocalDate periodStart,
+            /** Last day of a COURSE; ignored for other period types. */
+            LocalDate periodEnd) {
 
         /** Manual component without dropping the lowest score (kept for existing callers). */
         public ComponentRequest(String componentName, BigDecimal weightPercent, String description, Integer displayOrder) {
-            this(componentName, weightPercent, description, displayOrder, null, false);
+            this(componentName, weightPercent, description, displayOrder, null, false, null, null, null);
+        }
+
+        /** Component without a grading period (kept for existing callers). */
+        public ComponentRequest(String componentName, BigDecimal weightPercent, String description, Integer displayOrder,
+                                GradeComponent.SourceType sourceType, Boolean dropLowest) {
+            this(componentName, weightPercent, description, displayOrder, sourceType, dropLowest, null, null, null);
         }
     }
 
@@ -73,7 +85,9 @@ public final class GradingDtos {
 
     public record ComponentResponse(Long id, String componentName, BigDecimal weightPercent, String description,
                                     int displayOrder, boolean published, List<ItemResponse> items,
-                                    GradeComponent.SourceType sourceType, boolean dropLowest) {
+                                    GradeComponent.SourceType sourceType, boolean dropLowest,
+                                    GradeComponent.PeriodType periodType, LocalDate periodStart, LocalDate periodEnd,
+                                    String periodLabel) {
     }
 
     /**

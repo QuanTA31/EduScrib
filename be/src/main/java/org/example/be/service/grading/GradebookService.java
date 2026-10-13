@@ -43,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -128,7 +129,8 @@ public class GradebookService {
     /**
      * Copies the grade book structure of another class of the teacher: components (name, weight, description, order,
      * source, drop-lowest) with their column names, plus rounding and passing score. Scores and publication are not
-     * copied. The target class must have no components yet.
+     * copied. Grading periods are not copied (copied components start with NONE). The target class must have no
+     * components yet.
      */
     @Transactional
     public GradebookResponse copyStructure(Long teacherId, Long classId, Long sourceClassId) {
@@ -159,7 +161,8 @@ public class GradebookService {
 
     /**
      * Creates the components and columns of a structure in the teacher's class (unpublished, no scores) and copies the
-     * rounding and passing score. The class must have no components yet; total weight above 100% is refused.
+     * rounding and passing score. Grading periods are not copied (new components start with NONE). The class must have
+     * no components yet; total weight above 100% is refused.
      */
     @Transactional
     public GradebookResponse applyStructure(Long teacherId, Long classId, GradeStructure structure) {
@@ -219,7 +222,10 @@ public class GradebookService {
         return ExcelKit.table("Bảng điểm", columns, book.rows());
     }
 
-    /** Adds a component with one default score column; rejected when total weight would exceed 100%. */
+    /**
+     * Adds a component with one default score column and its grading period (null type = NONE); rejected when total
+     * weight would exceed 100% or the period is invalid (400).
+     */
     @Transactional
     public ComponentResponse createComponent(Long teacherId, Long classId, ComponentRequest request) {
         access.requireClass(teacherId, classId);
@@ -232,6 +238,7 @@ public class GradebookService {
         component.setClassId(classId);
         component.setDisplayOrder(request.displayOrder() != null ? request.displayOrder() : existing.size());
         applyComponent(component, request);
+        applyPeriod(component, request.periodType(), request.periodStart(), request.periodEnd());
         component.setSourceType(request.sourceType() != null ? request.sourceType() : GradeComponent.SourceType.MANUAL);
         if (component.getSourceType() == GradeComponent.SourceType.ATTENDANCE && existing.stream()
                 .anyMatch(c -> c.getSourceType() == GradeComponent.SourceType.ATTENDANCE)) {
@@ -250,7 +257,10 @@ public class GradebookService {
         return toComponent(component, List.of(first));
     }
 
-    /** Updates name, weight, description and order of a component; total weight must stay ≤ 100%. */
+    /**
+     * Updates name, weight, description, order and grading period of a component; total weight must stay ≤ 100%.
+     * A null {@code periodType} keeps the current period (older clients), NONE clears it. 404 if not owned.
+     */
     @Transactional
     public ComponentResponse updateComponent(Long teacherId, Long componentId, ComponentRequest request) {
         GradeComponent component = requireComponent(teacherId, componentId);
@@ -260,6 +270,9 @@ public class GradebookService {
             throw ApiException.badRequest("Tổng trọng số các đầu điểm vượt quá 100%");
         }
         applyComponent(component, request);
+        if (request.periodType() != null) {
+            applyPeriod(component, request.periodType(), request.periodStart(), request.periodEnd());
+        }
         if (request.displayOrder() != null) {
             component.setDisplayOrder(request.displayOrder());
         }
@@ -593,6 +606,20 @@ public class GradebookService {
         return new ComponentResponse(c.getId(), c.getComponentName(), c.getWeightPercent(), c.getDescription(),
                 c.getDisplayOrder(), c.isPublished(),
                 items.stream().map(i -> new ItemResponse(i.getId(), i.getItemName(), i.getAssessedOn())).toList(),
-                c.getSourceType(), c.isDropLowest());
+                c.getSourceType(), c.isDropLowest(), c.getPeriodType(), c.getPeriodStart(), c.getPeriodEnd(),
+                GradePeriods.label(c.getPeriodType(), c.getPeriodStart(), c.getPeriodEnd()));
+    }
+
+    /**
+     * Normalizes the grading period (see {@link GradePeriods#normalize}) and stores it on the component; null type
+     * clears the period (NONE).
+     *
+     * @throws ApiException 400 when a required date is missing or a course range is reversed
+     */
+    private static void applyPeriod(GradeComponent component, GradeComponent.PeriodType type, LocalDate start, LocalDate end) {
+        GradePeriods.Period period = GradePeriods.normalize(type, start, end);
+        component.setPeriodType(period.type());
+        component.setPeriodStart(period.start());
+        component.setPeriodEnd(period.end());
     }
 }

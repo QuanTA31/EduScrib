@@ -180,7 +180,7 @@ export const useInvoicePaymentLink = () => useTeacherMutation((invoiceId) => sen
 
 // ----- grade book -----
 export const useGradebook = (classId) =>
-  useQuery({ queryKey: ['teacher', 'gradebook', classId], queryFn: () => get(`/classes/${classId}/gradebook`) })
+  useQuery({ queryKey: ['teacher', 'gradebook', classId], queryFn: () => get(`/classes/${classId}/gradebook`), enabled: !!classId })
 export const useCreateComponent = (classId) => useTeacherMutation((body) => send('post', `/classes/${classId}/grade-components`, body), ALL)
 export const useUpdateComponent = () => useTeacherMutation(({ id, ...body }) => send('put', `/grade-components/${id}`, body), ALL)
 export const useDeleteComponent = () => useTeacherMutation((id) => send('delete', `/grade-components/${id}`), ALL)

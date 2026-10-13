@@ -293,6 +293,8 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] "Xuất Excel" → tải `bang-diem.xlsx`.
 - [ ] "Lưu thành mẫu" (tên mẫu; trùng tên ghi đè) → lớp khác "Dùng mẫu của tôi" → chọn "Dùng mẫu này" / xoá mẫu.
 - [ ] Đầu điểm chuyên cần tự tính đúng: 10 × (có mặt + trễ) / số buổi đã điểm danh, bỏ buổi vắng có phép.
+- [ ] Modal đầu điểm có "Kỳ chấm điểm" (Không theo kỳ / Ngày / Tuần / Tháng / Quý / Năm / Chương trình học): Ngày, Tuần = ô ngày (Tuần: "Tính từ Thứ 2 đến Chủ nhật"); Tháng = chọn tháng + năm; Quý = chọn quý + năm; Năm = ô năm; Chương trình học = Từ ngày / Đến ngày (đến < từ → "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu"; thiếu ngày → lỗi). Lưu → tiêu đề cột có badge kỳ ("Tháng 09/2026", "Tuần 38/2026", "Quý 3/2026", "05/09 – 20/12/2026"); mở lại modal giữ đúng kỳ; chọn "Không theo kỳ" → badge mất.
+- [ ] "Sao chép từ lớp khác" / "Dùng mẫu của tôi" từ lớp có kỳ → đầu điểm lớp mới không có badge kỳ.
 
 ---
 
@@ -425,6 +427,8 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] "Tải mẫu lên": tên, loại dữ liệu, tệp `.xlsx` → hợp lệ (toast xanh) hoặc lưu kèm lỗi (danh sách `Sheet!Ô: lỗi`). Mẫu demo có 1 mẫu cố ý lỗi → nút "Xuất" bị khoá.
 - [ ] "Sửa" (đổi tên/loại/tệp), "Tải mẫu", xoá; vượt số mẫu của gói → lỗi; đếm "Đã dùng x/y mẫu".
 - [ ] "Xuất" → chọn lớp / bài kiểm tra / khoảng ngày tuỳ loại → "Xem trước" (bảng xem trước, đổi tham số thì ẩn) → "Xuất Excel" → tải tệp.
+- [ ] Mẫu loại "Bảng điểm" → "Xuất": dưới ô Lớp có "Đầu điểm đưa vào báo cáo" — chip từng đầu điểm (kèm badge kỳ); bấm lần lượt → số thứ tự 1, 2…; bấm lại bỏ chọn (số dồn lại); chọn quá 10 → "Chọn tối đa 10 đầu điểm"; "Bỏ chọn". Đổi lớp → bỏ hết lựa chọn. "Chọn theo kỳ" (loại kỳ + từ/đến ngày → "Chọn") chọn các đầu điểm có kỳ nằm trong khoảng, theo thứ tự thời gian; không có → toast thông tin. Lớp chưa có đầu điểm → "Lớp chưa có đầu điểm — báo cáo để trống các cột điểm."
+- [ ] "Xem trước" mẫu gợi ý Bảng điểm (tải lại mẫu gợi ý mới có dòng `{{component_N.period}}`): cột điểm theo đúng thứ tự đã chọn, dòng trên tiêu đề cột là nhãn kỳ, HV chưa có điểm ở đầu điểm → ô trống; không chọn → theo thứ tự bảng điểm. "Báo cáo đã xuất" ghi "N đầu điểm". "Cách tạo mẫu" (Bảng điểm): đoạn giải thích đầu điểm thứ N + dòng `{{component_4…10.*}}`.
 - [ ] "Báo cáo đã xuất" (giữ 24 giờ): trạng thái, "Tải" / "Hết hạn" / lỗi.
 
 ### 12.3. Gói & thanh toán — `/app/billing` (liên quan AD 14.5)

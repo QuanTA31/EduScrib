@@ -14,6 +14,7 @@ import { EmptyState, QueryState, SkeletonRows } from '../../../components/ui/Fee
 import { Reveal } from '../../../components/ui/Reveal.jsx'
 import MonthlyReportView from '../../../features/reports/MonthlyReportView.jsx'
 import SheetPreview from '../../../components/ui/SheetPreview.jsx'
+import GradeComponentPicker from '../../../features/teacher/components/GradeComponentPicker.jsx'
 import { usePreviewReport } from '../../../features/teacher/reportPreviewApi.js'
 import {
   useClasses,
@@ -346,15 +347,22 @@ function ExportModal({ template, spec, onClose }) {
   const [testId, setTestId] = useState('')
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`)
   const [to, setTo] = useState(today)
+  // Grade components of a GRADES report, in column order (empty = grade book order)
+  const [componentIds, setComponentIds] = useState([])
+  const grades = spec.source === 'GRADES'
+  const effectiveClassId = classId || classes.data?.[0]?.id
   const params = () => ({
     id: template.id,
-    classId: spec.needsClass ? Number(classId || classes.data?.[0]?.id) : null,
+    classId: spec.needsClass ? Number(effectiveClassId) : null,
     testId: spec.needsTest ? Number(testId || tests.data?.[0]?.id) : null,
     from: spec.needsPeriod ? from : null,
     to: spec.needsPeriod ? to : null,
+    componentIds: grades && componentIds.length ? componentIds : null,
   })
   // A preview belongs to the parameters it was made with: changing them hides it
   const change = (setter) => (e) => (setter(e.target.value), preview.reset())
+  // Components belong to a class: switching class clears the chosen ones
+  const changeClass = (e) => (setClassId(e.target.value), setComponentIds([]), preview.reset())
   const run = () =>
     exportReport.mutate(params(), {
       onSuccess: (e) => {
@@ -371,7 +379,7 @@ function ExportModal({ template, spec, onClose }) {
     <Modal
       open
       onClose={onClose}
-      size={preview.data ? 'xl' : 'sm'}
+      size={preview.data ? 'xl' : grades ? 'md' : 'sm'}
       title={`Xuất: ${template.name}`}
       subtitle={spec.label}
       footer={
@@ -392,7 +400,7 @@ function ExportModal({ template, spec, onClose }) {
         {spec.needsClass && (
           <Field label="Lớp">
             {(id) => (
-              <Select id={id} value={classId} onChange={change(setClassId)}>
+              <Select id={id} value={classId} onChange={changeClass}>
                 {classes.data?.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.className}
@@ -401,6 +409,13 @@ function ExportModal({ template, spec, onClose }) {
               </Select>
             )}
           </Field>
+        )}
+        {grades && effectiveClassId && (
+          <GradeComponentPicker
+            classId={Number(effectiveClassId)}
+            value={componentIds}
+            onChange={(ids) => (setComponentIds(ids), preview.reset())}
+          />
         )}
         {spec.needsTest && (
           <Field label="Bài kiểm tra">
@@ -450,6 +465,12 @@ function GuideCard({ sources }) {
           </li>
           <li>Tải lên, hệ thống kiểm tra các ô không hợp lệ.</li>
         </ol>
+        {source === 'GRADES' && (
+          <p className="text-ink-muted">
+            Đầu điểm thứ N là đầu điểm thứ N bạn chọn khi xuất (không chọn: theo thứ tự trong bảng điểm).{' '}
+            <code className="rounded bg-app px-1">{'{{component_N.period}}'}</code> là kỳ của đầu điểm, vd. &quot;Tháng 09/2026&quot;.
+          </p>
+        )}
         <Select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Loại dữ liệu">
           {sources.map((s) => (
             <option key={s.source} value={s.source}>
@@ -478,6 +499,12 @@ function GuideCard({ sources }) {
                       <td className="px-2 py-1.5 text-ink-muted">{f.label}</td>
                     </tr>
                   ))}
+                {source === 'GRADES' && (
+                  <tr>
+                    <td className="px-2 py-1.5 font-mono whitespace-nowrap text-primary">{'{{component_4…10.*}}'}</td>
+                    <td className="px-2 py-1.5 text-ink-muted">Tương tự cho đầu điểm thứ 4 đến 10</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

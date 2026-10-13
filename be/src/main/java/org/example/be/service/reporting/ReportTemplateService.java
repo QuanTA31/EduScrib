@@ -162,7 +162,10 @@ public class ReportTemplateService {
         return new FileDownload(file.getOriginalFileName(), storage.read(file));
     }
 
-    /** Ready-made starting template for a data source: headers + one {{row.*}} line with every field. */
+    /**
+     * Ready-made starting template for a data source: headers + one {{row.*}} line with every field; GRADES also gets
+     * a {{component_N.period}} line above the component column titles.
+     */
     public FileDownload sample(ReportTemplate.DataSource source) {
         SourceSpec spec = ReportDataService.SPECS.get(source);
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -185,10 +188,15 @@ public class ReportTemplateService {
                     + (spec.needsPeriod() ? "    Kỳ: {{period.from}} – {{period.to}}" : ""));
             List<Field> fields = spec.rowFields().stream()
                     .filter(f -> !f.key().matches("row\\.component_([4-9]|10)")).toList();
+            // GRADES: a sub-heading row with each component's period ("Tháng 09/2026") just above its column title
+            Row periodRow = fields.stream().anyMatch(f -> f.key().matches("row\\.component_\\d+")) ? sheet.createRow(2) : null;
             Row headerRow = sheet.createRow(3);
             Row templateRow = sheet.createRow(4);
             for (int i = 0; i < fields.size(); i++) {
                 Field f = fields.get(i);
+                if (periodRow != null && f.key().matches("row\\.component_\\d+")) {
+                    periodRow.createCell(i).setCellValue("{{" + f.key().substring(4) + ".period}}");
+                }
                 String label = f.key().matches("row\\.component_\\d+")
                         ? "{{" + f.key().substring(4) + ".name}}" : f.label();
                 headerRow.createCell(i).setCellValue(label);
@@ -223,8 +231,8 @@ public class ReportTemplateService {
         export.setExportStatus(ReportExport.Status.RUNNING);
         exportRepository.save(export);
         try {
-            ReportData data = dataService.load(teacherId, template.getDataSource(),
-                    new ReportParams(request.classId(), request.testId(), request.from(), request.to()));
+            ReportData data = dataService.load(teacherId, template.getDataSource(), new ReportParams(request.classId(),
+                    request.testId(), request.from(), request.to(), request.componentIds()));
             byte[] output = ExcelTemplateEngine.fill(storage.read(templateFile(template)), data.singles(), data.rows());
             String fileName = template.getTemplateName().replaceAll("[\\\\/:*?\"<>|]", "_") + ".xlsx";
             StoredFile file = storage.store(teacherId, StoredFile.Purpose.REPORT_OUTPUT, fileName, XLSX, output,
@@ -254,8 +262,8 @@ public class ReportTemplateService {
         if (template.getValidationStatus() != ReportTemplate.Validation.VALID) {
             throw ApiException.badRequest("Mẫu còn lỗi, hãy sửa và tải lại trước khi xem trước");
         }
-        ReportData data = dataService.load(teacherId, template.getDataSource(),
-                new ReportParams(request.classId(), request.testId(), request.from(), request.to()));
+        ReportData data = dataService.load(teacherId, template.getDataSource(), new ReportParams(request.classId(),
+                request.testId(), request.from(), request.to(), request.componentIds()));
         byte[] output = ExcelTemplateEngine.fill(storage.read(templateFile(template)), data.singles(), data.rows());
         return ExcelTemplateEngine.grid(output, PREVIEW_ROWS, PREVIEW_COLUMNS);
     }
@@ -346,7 +354,10 @@ public class ReportTemplateService {
                 t.getCreatedAt());
     }
 
-    /** Export DTO with a readable parameter summary and whether the file can still be downloaded. */
+    /**
+     * Export DTO with a readable parameter summary (period, "N đầu điểm" when components were chosen) and whether the
+     * file can still be downloaded.
+     */
     private ExportResponse toResponse(ReportExport e, ReportTemplate template) {
         Map<String, Object> params = e.getExportParameters() == null ? Map.of()
                 : jsonMapper.readValue(e.getExportParameters(), new TypeReference<LinkedHashMap<String, Object>>() {
@@ -354,6 +365,9 @@ public class ReportTemplateService {
         List<String> parts = new ArrayList<>();
         if (params.get("from") != null || params.get("to") != null) {
             parts.add(params.getOrDefault("from", "…") + " → " + params.getOrDefault("to", "…"));
+        }
+        if (params.get("componentIds") instanceof List<?> ids && !ids.isEmpty()) {
+            parts.add(ids.size() + " đầu điểm");
         }
         boolean downloadable = e.getExportStatus() == ReportExport.Status.SUCCEEDED && e.getOutputFileId() != null
                 && fileRepository.findByIdAndDeletedAtIsNull(e.getOutputFileId()).isPresent();

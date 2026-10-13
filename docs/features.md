@@ -99,7 +99,8 @@ Giáo viên tự định nghĩa các **đầu điểm** và **trọng số %** �
 - Giáo viên tạo/sửa/xoá đầu điểm trong lớp: tên (vd. "Miệng", "15 phút", "Giữa kỳ", "Cuối kỳ"), **trọng số %**, thứ tự hiển thị, ghi chú. **Thang điểm cố định 10** (không cho đổi).
 - **Mỗi đầu điểm gồm số điểm nhỏ do giáo viên tự tạo** (không giới hạn cố định; vd. đầu điểm "15 phút" có 3 điểm nhỏ). Điểm của đầu điểm = **trung bình các điểm nhỏ** rồi nhân trọng số (đề xuất, đang dùng).
 - Kiểm tra tổng trọng số = 100% trước khi tính điểm tổng; đang nhập dở thì cho phép lưu nháp và cảnh báo.
-- Sao chép cấu hình đầu điểm từ lớp khác hoặc từ mẫu của giáo viên để tạo lớp nhanh hơn.
+- Sao chép cấu hình đầu điểm từ lớp khác hoặc từ mẫu của giáo viên để tạo lớp nhanh hơn (không mang kỳ chấm điểm — đầu điểm chép sang là "Không theo kỳ").
+- **Kỳ chấm điểm** (2026-10-13): mỗi đầu điểm có thể gắn một kỳ — Không theo kỳ / Ngày / Tuần (Thứ 2 → Chủ nhật) / Tháng / Quý / Năm / Chương trình học (tự chọn từ–đến). Giáo viên chọn một ngày bất kỳ trong kỳ, hệ thống tự lấy trọn kỳ; tiêu đề cột bảng điểm hiện nhãn kỳ ("Tháng 09/2026", "Tuần 38/2026", "Quý 3/2026"…). Kỳ chỉ là nhãn để chọn khi xuất báo cáo — điểm vẫn tính từ các cột điểm của đầu điểm (kể cả chuyên cần: tính trên mọi buổi).
 
 **Nhập điểm**
 - Bảng nhập điểm dạng lưới (học viên × đầu điểm/điểm nhỏ), nhập nhanh bằng bàn phím, dán từ Excel. Điểm từ 0 đến 10.
@@ -134,6 +135,7 @@ Giáo viên tự thiết kế file Excel mẫu theo cách họ muốn; hệ th�
 - Trường đơn: thông tin lớp, kỳ, giáo viên, tổng hợp (tổng buổi, tổng tiền…).
 - **Dòng lặp**: dòng có ô `{{row.*}}` (vd. `{{row.student_name}}`) được nhân bản cho mỗi bản ghi; công thức trong dòng được chép theo, dòng tổng phía dưới được đẩy xuống.
 - Nguồn dữ liệu đề xuất: danh sách lớp/học viên; **điểm danh** theo kỳ (từng buổi, tổng có mặt/vắng); **học phí** (phiếu, đã đóng, còn nợ, giảm giá, điều chỉnh buổi); **bảng điểm** (các đầu điểm, điểm tổng — Module G); **kết quả bài test** (P2); tổng hợp năng lực (sau Module 4).
+- **Nguồn Bảng điểm — chọn đầu điểm khi xuất** (2026-10-13): giáo viên chọn 1–10 đầu điểm (vd. tháng 9 + tháng 10 để so sánh), **thứ tự chọn = cột** `{{row.component_1}}`, `{{row.component_2}}`…; không chọn = theo thứ tự bảng điểm. Có lối tắt "Chọn theo kỳ" (loại kỳ + khoảng ngày). Trường `{{component_N.period}}` = nhãn kỳ của đầu điểm. Học viên chưa có điểm ở đầu điểm → ô trống; có điểm một phần → trung bình các cột đã nhập; `{{row.final_score}}` vẫn là điểm tổng của cả bảng điểm (không tính lại theo tập chọn). Không có cột chênh lệch tự động.
 - Trang "Từ điển trường dữ liệu" trong app liệt kê mọi placeholder hợp lệ kèm ví dụ và nút sao chép; có **tải mẫu khởi đầu** để giáo viên sửa.
 - Định dạng số/ngày theo tiếng Việt (`vi-VN`, `dd/MM/yyyy`, VND); giáo viên chỉnh định dạng ô ngay trong Excel.
 - Placeholder sai/không tồn tại: báo lỗi rõ theo ô (kiểm tra mẫu ngay khi tải lên), không âm thầm để trống.
