@@ -93,11 +93,11 @@ function AddonOffer({ offer, hasPending }) {
           </p>
         </div>
       ) : (
-        <div className="mt-auto flex flex-col gap-2 sm:flex-row">
-          <Button variant="solid" size="sm" className="w-full sm:w-auto" disabled={busy} onClick={() => order('MONTHLY')}>
+        <div className="mt-auto flex flex-col gap-2">
+          <Button variant="solid" size="sm" className="w-full" disabled={busy} onClick={() => order('MONTHLY')}>
             Theo tháng {money(offer.monthlyPrice)}
           </Button>
-          <Button variant="secondary" size="sm" className="w-full sm:w-auto" disabled={busy} onClick={() => order('YEARLY')}>
+          <Button variant="secondary" size="sm" className="w-full" disabled={busy} onClick={() => order('YEARLY')}>
             Theo năm {money(offer.yearlyPrice)}
           </Button>
         </div>

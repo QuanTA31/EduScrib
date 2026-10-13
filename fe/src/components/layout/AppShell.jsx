@@ -16,8 +16,8 @@ const EASE = [0.22, 1, 0.36, 1]
 
 // One midnight-violet sidebar for every role (teacher, student, admin).
 // Groups are separated by a thin rule + small heading (no boxes). The desktop sidebar is compact (36px rows) and
-// tightens further on short screens (short ≤820px, tiny ≤740px) so the whole menu fits the device height;
-// the drawer (touch) keeps 44px rows and scrolls inside itself if needed.
+// tightens further on short screens (short ≤820px) to fit the device height; group headings always stay visible and
+// the menu scrolls inside itself when it is still taller (the drawer on touch keeps 44px rows and scrolls the same way).
 function SidebarNav({ role, onNavigate, compact }) {
   const fit = (classes) => (compact ? classes : '')
   return (
@@ -26,7 +26,7 @@ function SidebarNav({ role, onNavigate, compact }) {
         <div key={group.heading} className={`pb-3 ${fit('lg:pb-1.5 lg:short:pb-1')}`}>
           {/* Divider aligned with the rule under the logo (20px from the sidebar edge) */}
           {idx > 0 && <div className={`mx-2 mb-3 border-t border-white/8 ${fit('lg:mb-1.5 lg:short:mb-1')}`} />}
-          <p className={`mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-white/40 ${fit('lg:mb-1 lg:tiny:sr-only')}`}>
+          <p className={`mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-white/40 ${fit('lg:mb-1')}`}>
             {group.heading}
           </p>
           <ul className={`flex flex-col gap-1 ${fit('lg:gap-0.5')}`}>
