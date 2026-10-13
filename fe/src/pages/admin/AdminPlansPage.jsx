@@ -213,10 +213,10 @@ export default function AdminPlansPage() {
                     <CardBody className="flex flex-1 flex-col gap-4 text-sm">
                       <div>
                         <p className="text-2xl font-bold text-primary">
-                          {current('MONTHLY') ? money(current('MONTHLY').priceAmount) : 'Chưa đặt giá'}
+                          {p.planCode === 'FREE' ? 'Miễn phí' : current('MONTHLY') ? money(current('MONTHLY').priceAmount) : 'Chưa đặt giá'}
                         </p>
                         <p className="text-xs text-ink-muted">
-                          {current('MONTHLY') ? '/ tháng' : 'Giá sẽ được thiết lập sau'}
+                          {p.planCode === 'FREE' ? 'Gói mặc định của giáo viên mới' : current('MONTHLY') ? '/ tháng' : 'Giá sẽ được thiết lập sau'}
                           {current('YEARLY') ? ` · ${money(current('YEARLY').priceAmount)} / năm` : ''}
                         </p>
                       </div>
@@ -246,9 +246,11 @@ export default function AdminPlansPage() {
                         ))}
                       </div>
                       <div className="mt-auto flex flex-wrap gap-2">
-                        <Button variant="solid" size="xs" onClick={() => setPriceFor(p)}>
-                          Đặt / đổi giá
-                        </Button>
+                        {p.planCode !== 'FREE' && (
+                          <Button variant="solid" size="xs" onClick={() => setPriceFor(p)}>
+                            Đặt / đổi giá
+                          </Button>
+                        )}
                         <Button variant="secondary" size="xs" onClick={() => setLimitsFor(p)}>
                           Sửa giới hạn
                         </Button>
