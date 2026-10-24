@@ -104,10 +104,16 @@ export default function LoginPage() {
       <Segmented options={AUDIENCES} value={audience} onChange={setAudience} label="Bạn là" block className="mb-6" />
       <GoogleSignIn />
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5" noValidate>
+        {/* The student-only hint and the note at the bottom of the form stay in the layout for teachers too
+            (invisible, opacity only): the card is vertically centred, so a change of height would make it jump. */}
         <Field
           label={isStudent ? 'Tên đăng nhập hoặc email' : 'Email'}
           error={formState.errors.identifier?.message}
-          hint={isStudent ? 'Phụ huynh đăng nhập bằng tài khoản của con' : undefined}
+          hint={
+            <span className={`transition-opacity duration-200 motion-reduce:transition-none ${isStudent ? 'opacity-100' : 'opacity-0'}`} aria-hidden={!isStudent}>
+              Phụ huynh đăng nhập bằng tài khoản của con
+            </span>
+          }
           required
         >
           {(id) => (
@@ -156,12 +162,15 @@ export default function LoginPage() {
             Đăng ký ngay
           </Link>
         </p>
-        {isStudent && (
-          <p className="flex gap-2 rounded-xl bg-primary-soft/60 px-4 py-3 text-xs leading-relaxed text-ink-muted">
-            <Info className="mt-px size-4 shrink-0 text-primary" strokeWidth={2} />
-            Không có email? Hãy nhờ thầy cô cấp mật khẩu tạm cho bạn.
-          </p>
-        )}
+        <p
+          className={`flex gap-2 rounded-xl bg-primary-soft/60 px-4 py-3 text-xs leading-relaxed text-ink-muted transition-opacity duration-200 motion-reduce:transition-none ${
+            isStudent ? 'opacity-100' : 'opacity-0'
+          }`}
+          aria-hidden={!isStudent}
+        >
+          <Info className="mt-px size-4 shrink-0 text-primary" strokeWidth={2} />
+          Không có email? Hãy nhờ thầy cô cấp mật khẩu tạm cho bạn.
+        </p>
       </form>
 
       {import.meta.env.DEV && (

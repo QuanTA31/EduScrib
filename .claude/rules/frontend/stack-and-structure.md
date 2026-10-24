@@ -64,6 +64,7 @@ Không thêm UI kit nặng (MUI, Ant Design); thêm thư viện mới (kể cả
 - ESLint cấm gọi `Date.now()` / đọc `useRef` trong render → dùng initializer của `useState`.
 - Chụp màn bằng Git Bash: đặt `MSYS_NO_PATHCONV=1` (nếu không `/app/...` bị đổi thành đường dẫn Windows) hoặc chạy bằng PowerShell.
 - `motion` `layoutId`/`layout` bên trong phần tử `position: fixed` (sidebar): phải đặt **`layoutScroll`** lên chính phần tử fixed (motion 13 chỉ coi fixed là gốc cuộn khi có `layoutScroll`; `layoutRoot` không giải quyết được) — nếu không, khi đổi route ở trang đang cuộn, `window.scrollTo(0)` làm pill active vọt từ dưới đáy lên.
+- `Segmented`: viên pill trượt (`motion.span` + `layoutId`) nằm bên trong nút đang active, nên `<span>` nhãn phải giữ `z-10` — bỏ đi thì lúc pill trượt ngang qua nút kia, nó đè lên chữ của nút đó và chữ biến mất giữa chừng (nhìn như giật).
 - Danh sách có bộ lọc: hook phải có `placeholderData: (prev) => prev` (giữ dữ liệu cũ khi đổi bộ lọc, không nhảy về skeleton). Khi nội dung ngắn lại, `AppShell` bọc `<Outlet>` trong `SmoothShrink` để trang trượt lên từ từ thay vì giật — đừng bỏ lớp bọc này.
 - Màn có dữ liệu nhập chưa lưu: `useBlocker` (data router) + `beforeunload`, xem `Gradebook.jsx` (báo số điểm chưa lưu lên trang cha qua `onDirtyChange` để chặn đổi tab).
 - Nút "Sao chép từ lớp khác" ở Bảng điểm chỉ hiện khi lớp chưa có đầu điểm (đúng thiết kế, không phải lỗi).

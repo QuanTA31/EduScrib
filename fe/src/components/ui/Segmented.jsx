@@ -28,7 +28,9 @@ export default function Segmented({ options, value, onChange, label, block = fal
                 aria-hidden="true"
               />
             )}
-            <span className="relative inline-flex items-center gap-1.5">
+            {/* z-10: the sliding pill lives inside the active button, so without it the pill paints over the
+                label of the button it is travelling across and that label blinks out mid-animation. */}
+            <span className="relative z-10 inline-flex items-center gap-1.5">
               {option.icon && <option.icon className="size-4" strokeWidth={1.75} aria-hidden="true" />}
               {option.label}
             </span>
