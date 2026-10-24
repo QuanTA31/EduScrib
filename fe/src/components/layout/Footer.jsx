@@ -42,7 +42,7 @@ export default function Footer() {
           <div className="max-w-xs">
             <Logo />
             <p className="mt-4 text-sm leading-relaxed text-ink-muted">
-              Nền tảng giảng dạy all-in-one cho giáo viên và gia sư tự do: lớp học, lịch dạy, bài kiểm tra, bảng điểm và học phí trên
+              Nền tảng quản lý all-in-one cho giáo viên và gia sư tự do: lớp học, lịch dạy, bài kiểm tra, bảng điểm và học phí trên
               một web app.
             </p>
           </div>
