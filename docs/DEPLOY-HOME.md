@@ -83,6 +83,56 @@ powershell -ExecutionPolicy Bypass -File D:\PersionalProject\EduScrib\deploy\bac
 
 Ra `D:\HomeServer\eduscrib\backups` (dump Postgres + volume `storage`), giữ 14 ngày. Nhớ copy ra ổ
 ngoài: máy nhà không có snapshot như cloud.
+## Phục hồi từ bản sao lưu
+
+Lấy cặp file cùng mốc thời gian trong `D:\HomeServer\eduscrib\backups`: `db-<stamp>.sql.zip`
+(Postgres) và `storage-<stamp>.tar.gz` (file upload).
+
+```powershell
+$env_file = 'D:\HomeServer\eduscrib\.env'
+$compose  = 'D:\PersionalProject\EduScrib\deploy\docker-compose.yml'
+
+# 1. Giải nén bản DB mới nhất
+$zip = Get-ChildItem D:\HomeServer\eduscrib\backups\db-*.sql.zip | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$out = Join-Path $env:TEMP 'eduscrib-restore'
+Expand-Archive -LiteralPath $zip.FullName -DestinationPath $out -Force
+$sql = (Get-ChildItem $out\*.sql | Select-Object -First 1).FullName
+
+# 2. Dừng backend, giữ DB chạy (Flyway và app không được ghi vào giữa lúc nạp)
+docker compose --env-file $env_file -f $compose stop web be
+
+# 3. Xoá 6 schema nghiệp vụ VÀ bảng lịch sử Flyway ở schema public (Flyway dùng
+#    default-schema: public), nếu không bản dump sẽ lỗi "relation already exists".
+#    Copy file vào container thay vì đẩy qua pipeline:
+#    PowerShell không có toán tử `<` và pipeline sẽ làm hỏng ký tự có dấu.
+docker compose --env-file $env_file -f $compose exec db psql -U eduscrib -d eduscrib -c "DROP SCHEMA IF EXISTS identity, classroom, learning, finance, subscription, platform CASCADE;"
+docker compose --env-file $env_file -f $compose exec db psql -U eduscrib -d eduscrib -c "DROP TABLE IF EXISTS public.flyway_schema_history;"
+docker cp $sql eduscrib-db-1:/tmp/restore.sql
+docker compose --env-file $env_file -f $compose exec db psql -U eduscrib -d eduscrib -v ON_ERROR_STOP=1 -f /tmp/restore.sql
+docker compose --env-file $env_file -f $compose exec db rm /tmp/restore.sql
+
+# 4. Phục hồi file upload vào volume
+docker run --rm -v eduscrib_storage:/data -v D:\HomeServer\eduscrib\backups:/in:ro alpine `
+  sh -c 'rm -rf /data/* && tar xzf /in/storage-<stamp>.tar.gz -C /data'
+
+# 5. Bật lại
+docker compose --env-file $env_file -f $compose up -d
+docker compose --env-file $env_file -f $compose logs --tail 50 be
+
+# 6. Xoá file giải nén (chứa dữ liệu cá nhân)
+Remove-Item -Recurse -Force $out
+```
+
+Thay `<stamp>` ở bước 4 bằng đúng mốc thời gian của bản DB đã chọn ở bước 1 — DB và file upload
+lệch mốc nhau sẽ sinh ra bản ghi trỏ tới file không tồn tại.
+
+Bước 3 **xoá toàn bộ** dữ liệu đang có. Nếu dữ liệu hiện tại còn giá trị thì chạy `backup.ps1`
+trước đã. Sau khi nạp, `be` khởi động sẽ để Flyway kiểm tra schema; log báo lỗi validate nghĩa
+là bản sao lưu cũ hơn phiên bản migration của image đang chạy — khi đó deploy lại đúng commit
+tương ứng với bản sao lưu.
+
+Thử phục hồi một lần lúc mọi thứ còn bình thường, đừng để lần đầu chạy lệnh này là lúc đang
+mất dữ liệu.
 
 ## Lưu ý còn nguyên giá trị từ bản GCP
 
@@ -92,3 +142,4 @@ ngoài: máy nhà không có snapshot như cloud.
 - `Content-Security-Policy-Report-Only` trong [fe/Caddyfile](../fe/Caddyfile) vẫn đang ở chế
   độ report. Khi DevTools không còn báo vi phạm thì đổi tên header thành
   `Content-Security-Policy` để nó thật sự chặn.
+
