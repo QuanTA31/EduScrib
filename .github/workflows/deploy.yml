@@ -91,12 +91,16 @@ jobs:
           docker network inspect edge *> $null
           if ($LASTEXITCODE -ne 0) { docker network create edge }
 
-      # GITHUB_TOKEN chỉ sống trong job này; logout ngay sau khi pull xong
-      - name: Log in to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
-        run: $env:GHCR_TOKEN | docker login ghcr.io -u $env:GHCR_USER --password-stdin
+      # Dùng action thay cho `$env:TOKEN | docker login --password-stdin`: Windows PowerShell
+      # chèn BOM UTF-8 (EF BB BF) vào đầu chuỗi khi đẩy qua pipe sang chương trình ngoài.
+      # docker chỉ cắt \r\n ở cuối, không cắt BOM, nên mật khẩu thành "\xEF\xBB\xBF<token>"
+      # và GHCR trả về "denied: denied". Action này chạy bằng Node, không qua shell.
+      # GITHUB_TOKEN chỉ sống trong job này; logout ở bước Clean up.
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pull images
         env:
