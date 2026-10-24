@@ -24,5 +24,28 @@
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+		# Report-only until DevTools shows no violations; see docs/DEPLOY-GCP.md (rename to Content-Security-Policy).
+		# cdn.jsdelivr.net stays in connect-src only for Tesseract language data.
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://img.vietqr.io https://*.googleusercontent.com; connect-src 'self' https://accounts.google.com https://cdn.jsdelivr.net; frame-src https://accounts.google.com; worker-src 'self' blob:; frame-ancestors 'none'; object-src blob:; base-uri 'self'; form-action 'self'"
+	}
+
+	# Access log on stdout (json); query-string secrets are dropped.
+	# Tokens inside /api/v1/public/** paths are NOT redacted here (accepted risk, see PLAN-security §6).
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete token
+					delete code
+					delete passcode
+				}
+			}
+		}
 	}
 }

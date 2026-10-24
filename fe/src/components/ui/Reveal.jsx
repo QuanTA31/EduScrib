@@ -1,4 +1,5 @@
-import { motion } from 'motion/react'
+import { useRef } from 'react'
+import { motion, useInView } from 'motion/react'
 
 const EASE = [0.22, 1, 0.36, 1]
 
@@ -31,15 +32,18 @@ export function Reveal({ as = 'div', variant = 'page', delay = 0, className, chi
   )
 }
 
-// Staggers its RevealItem children as the group scrolls into view
+// Staggers its RevealItem children as the group scrolls into view. Uses `animate` (not `whileInView`) so items
+// mounted later — e.g. after a filter tab or search changes the list — inherit "visible" instead of staying hidden.
 export function RevealGroup({ as = 'div', stagger = 0.08, className, children, ...rest }) {
   const Component = motion[as]
+  const ref = useRef(null)
+  const inView = useInView(ref, VIEWPORT)
 
   return (
     <Component
+      ref={ref}
       initial="hidden"
-      whileInView="visible"
-      viewport={VIEWPORT}
+      animate={inView ? 'visible' : 'hidden'}
       variants={{ visible: { transition: { staggerChildren: stagger } } }}
       className={className}
       {...rest}

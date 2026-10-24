@@ -42,7 +42,10 @@ public record EduscribProperties(String timezone, String appUrl, Security securi
     public record Google(String clientId) {
     }
 
-    /** Bank account that receives teachers' subscription payments (VietQR). */
+    /**
+     * Bank account that receives teachers' subscription payments (VietQR) — environment fallback; the admin's account
+     * in the database takes precedence (read through BillingAccountService, not directly).
+     */
     public record Billing(String bankBin, String bankShortName, String accountNumber, String accountHolderName) {
 
         /** Whether the bank account for plan payments is configured (VietQR can be shown). */
@@ -63,8 +66,10 @@ public record EduscribProperties(String timezone, String appUrl, Security securi
     }
 
     /**
-     * EduScrib's own PayOS account (plan payments). webhookBaseUrl: public base URL PayOS calls back (defaults to
-     * app-url); linkTtlHours: lifetime of payment links (default 24 h). Teachers' own PayOS keys live in the database.
+     * EduScrib's own PayOS account (plan payments). The three keys are an environment fallback; the admin's keys in the
+     * database take precedence — read them through SystemPayosAccountService, never directly. webhookBaseUrl: public
+     * base URL PayOS calls back (defaults to app-url); linkTtlHours: lifetime of payment links (default 24 h). Teachers'
+     * own PayOS keys live in the database.
      */
     public record Payos(String clientId, String apiKey, String checksumKey, String apiBaseUrl, String webhookBaseUrl,
                         Integer linkTtlHours) {
@@ -81,7 +86,10 @@ public record EduscribProperties(String timezone, String appUrl, Security securi
         }
     }
 
-    /** Whether EduScrib's own PayOS account is configured (null-safe). */
+    /**
+     * Whether the environment keys of EduScrib's PayOS account are set (null-safe) — environment fallback only; whether
+     * PayOS is in effect is SystemPayosAccountService.configured().
+     */
     public boolean payosConfigured() {
         return payos != null && payos.configured();
     }

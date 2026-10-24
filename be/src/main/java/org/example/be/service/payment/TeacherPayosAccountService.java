@@ -221,8 +221,8 @@ public class TeacherPayosAccountService {
                 .list();
     }
 
-    /** Last 4 characters of a key (the whole key when shorter). */
-    private static String last4(String value) {
+    /** Last 4 characters of a key (the whole key when shorter); shared with {@link SystemPayosAccountService}. */
+    static String last4(String value) {
         return value.length() <= 4 ? value : value.substring(value.length() - 4);
     }
 }

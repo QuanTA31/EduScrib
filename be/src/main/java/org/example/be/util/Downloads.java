@@ -13,6 +13,9 @@ public final class Downloads {
     public static final MediaType XLSX =
             MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
+    /** Locks down any file response: no script execution, no MIME sniffing (images/PDF still render inline). */
+    private static final String FILE_CSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+
     /** Static helper; not instantiable. */
     private Downloads() {
     }
@@ -27,13 +30,15 @@ public final class Downloads {
         return build(body, type, ContentDisposition.attachment(), fileName);
     }
 
-    /** Builds a non-cacheable file response. */
+    /** Builds a non-cacheable file response with nosniff and a sandboxing Content-Security-Policy. */
     private static ResponseEntity<byte[]> build(byte[] body, MediaType type, ContentDisposition.Builder disposition,
                                                 String fileName) {
         return ResponseEntity.ok()
                 .contentType(type)
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename(fileName, StandardCharsets.UTF_8).build().toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", FILE_CSP)
                 .body(body);
     }
 }

@@ -253,7 +253,20 @@ function Overview({ c }) {
                   </Button>
                 </>
               )}
-              {['ENDED', 'CANCELLED'].includes(c.classStatus) && <p className="text-sm text-ink-muted">Lớp không còn hoạt động.</p>}
+              {c.classStatus === 'ENDED' && (
+                <>
+                  <p className="text-sm text-ink-muted">Lớp đã kết thúc. Mở lại để tiếp tục xếp buổi theo lịch tuần.</p>
+                  <Button
+                    variant="solid"
+                    size="sm"
+                    disabled={changeStatus.isPending}
+                    onClick={() => setStatus('ACTIVE', 'Lớp hoạt động lại — các buổi bị huỷ khi kết thúc lớp đã được khôi phục')}
+                  >
+                    Mở lại lớp
+                  </Button>
+                </>
+              )}
+              {c.classStatus === 'CANCELLED' && <p className="text-sm text-ink-muted">Lớp đã huỷ, không thể mở lại.</p>}
             </CardBody>
           </Card>
         </Reveal>
@@ -265,7 +278,7 @@ function Overview({ c }) {
         onClose={() => setConfirmStatus(null)}
         tone="primary"
         title="Kết thúc lớp?"
-        description="Các buổi tương lai sẽ bị huỷ."
+        description="Các buổi tương lai sẽ bị huỷ. Bạn có thể mở lại lớp sau trong mục Trạng thái lớp."
         confirmLabel="Kết thúc lớp"
         pending={changeStatus.isPending}
         onConfirm={() => setStatus('ENDED', 'Đã kết thúc lớp')}

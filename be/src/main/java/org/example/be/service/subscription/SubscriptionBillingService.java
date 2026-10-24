@@ -6,6 +6,7 @@ import org.example.be.service.audit.AuditLogService;
 import org.example.be.config.EduscribProperties;
 import org.example.be.util.ExcelKit;
 import org.example.be.exception.ApiException;
+import org.example.be.service.payment.SystemPayosAccountService;
 import org.example.be.service.scheduling.ScheduledJobLock;
 import org.example.be.util.SecureTokens;
 import org.example.be.service.notification.EmailService;
@@ -69,6 +70,8 @@ public class SubscriptionBillingService {
     private final TransactionTemplate transactions;
     private final ApplicationEventPublisher events;
     private final StorageAddonService storageAddonService;
+    private final BillingAccountService billingAccountService;
+    private final SystemPayosAccountService systemPayos;
 
     /**
      * Billing page data: current plan, available plans, the teacher's payment history, EduScrib's bank account,
@@ -86,7 +89,7 @@ public class SubscriptionBillingService {
                 ? List.of()
                 : storageAddonService.offers(teacherId, periodEnd, periodEnd == null ? null : (String) current.get("billing_cycle"));
         return new BillingResponse(subscriptionService.teacherPlan(teacherId), subscriptionService.publicPlans(),
-                payments("where s.teacher_id = ?", teacherId), billingAccount(), properties.payosConfigured(),
+                payments("where s.teacher_id = ?", teacherId), billingAccount(), systemPayos.configured(),
                 offers, storageAddonService.teacherAddons(teacherId));
     }
 
@@ -774,7 +777,7 @@ public class SubscriptionBillingService {
         if (params != null && params.length > 0) {
             spec = spec.params(params);
         }
-        BillingAccountResponse account = billingAccount();
+        Optional<BillingAccountService.ActiveBillingAccount> account = billingAccountService.active();
         List<Long> ids = new ArrayList<>();
         List<Function<Map<Long, List<PaymentAddonLineResponse>>, PaymentRequestResponse>> rows = spec
                 .<Function<Map<Long, List<PaymentAddonLineResponse>>, PaymentRequestResponse>>query((rs, i) -> {
@@ -783,7 +786,8 @@ public class SubscriptionBillingService {
             long amount = rs.getLong("amount");
             String status = rs.getString("payment_status");
             String reference = rs.getString("transfer_reference");
-            String qr = account != null && "PENDING".equals(status) && reference != null ? vietQr(amount, reference) : null;
+            String qr = account.isPresent() && "PENDING".equals(status) && reference != null
+                    ? vietQr(account.get(), amount, reference) : null;
             long teacherId = rs.getLong("teacher_id");
             String teacherName = rs.getString("full_name");
             String email = rs.getString("email");
@@ -852,17 +856,15 @@ public class SubscriptionBillingService {
         return "Dung lượng " + line.addonName() + suffix;
     }
 
-    /** EduScrib's receiving bank account, or null when not configured. */
+    /** EduScrib's receiving bank account in effect (admin's, else environment), or null when not configured. */
     private BillingAccountResponse billingAccount() {
-        EduscribProperties.Billing billing = properties.billing();
-        return billing != null && billing.configured()
-                ? new BillingAccountResponse(billing.bankShortName(), billing.accountNumber(), billing.accountHolderName())
-                : null;
+        return billingAccountService.active()
+                .map(a -> new BillingAccountResponse(a.bankShortName(), a.accountNumber(), a.accountHolderName()))
+                .orElse(null);
     }
 
-    /** VietQR image URL with amount, transfer reference and account name. */
-    private String vietQr(long amount, String reference) {
-        EduscribProperties.Billing billing = properties.billing();
+    /** VietQR image URL to the given receiving account with amount, transfer reference and account name. */
+    private static String vietQr(BillingAccountService.ActiveBillingAccount billing, long amount, String reference) {
         return UriComponentsBuilder.fromUriString("https://img.vietqr.io/image/{bin}-{account}-compact2.png")
                 .queryParam("amount", amount)
                 .queryParam("addInfo", reference)

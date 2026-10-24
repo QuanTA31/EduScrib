@@ -1,5 +1,6 @@
 package org.example.be.controller.assessment;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.be.dto.assessment.AssessmentDtos.AttemptResultResponse;
@@ -36,12 +37,13 @@ public class TestTakingController {
     }
 
     /**
-     * POST /api/v1/public/tests/{linkToken}/start — public; starts an attempt with passcode + name (passcode guessing
-     * is throttled).
+     * POST /api/v1/public/tests/{linkToken}/start — public; starts an attempt with passcode + name (wrong passcodes are
+     * throttled per link and client address: 429 without comparing the code once the limit is hit).
      */
     @PostMapping("/api/v1/public/tests/{linkToken}/start")
-    public AttemptSessionResponse startByLink(@PathVariable String linkToken, @Valid @RequestBody StartByLinkRequest request) {
-        return takingService.startByLink(linkToken, request);
+    public AttemptSessionResponse startByLink(@PathVariable String linkToken, @Valid @RequestBody StartByLinkRequest request,
+                                              HttpServletRequest http) {
+        return takingService.startByLink(linkToken, request, http.getRemoteAddr());
     }
 
     /**

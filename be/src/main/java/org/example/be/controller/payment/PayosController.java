@@ -2,16 +2,19 @@ package org.example.be.controller.payment;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.example.be.auth.dto.AuthDtos.PasswordConfirmationRequest;
 import org.example.be.auth.security.AuthenticatedUser;
 import org.example.be.dto.finance.FinanceDtos.PublicInvoiceResponse;
 import org.example.be.dto.payment.PayosDtos.CheckoutResponse;
 import org.example.be.dto.payment.PayosDtos.CheckoutStatusResponse;
 import org.example.be.dto.payment.PayosDtos.PayosAccountResponse;
 import org.example.be.dto.payment.PayosDtos.PayosConnectRequest;
+import org.example.be.dto.payment.PayosDtos.SystemPayosConnectRequest;
+import org.example.be.dto.payment.PayosDtos.SystemPayosStatusResponse;
 import org.example.be.dto.payment.PayosDtos.WebhookConfirmResponse;
 import org.example.be.service.finance.InvoiceService;
 import org.example.be.service.payment.PayosCheckoutService;
-import org.example.be.service.payment.PayosWebhookService;
+import org.example.be.service.payment.SystemPayosAccountService;
 import org.example.be.service.payment.TeacherPayosAccountService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,14 +24,17 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-/** PayOS: teacher's own PayOS account, payment links (student, teacher plan, public page), result page, admin check. */
+/**
+ * PayOS: teacher's own PayOS account, payment links (student, teacher plan, public page), result page, and the admin's
+ * system PayOS account (plan payments).
+ */
 @RestController
 @RequiredArgsConstructor
 public class PayosController {
 
     private final TeacherPayosAccountService accountService;
     private final PayosCheckoutService checkoutService;
-    private final PayosWebhookService webhookService;
+    private final SystemPayosAccountService systemPayos;
     private final InvoiceService invoiceService;
 
     // ----- teacher's PayOS account -----
@@ -106,10 +112,38 @@ public class PayosController {
 
     // ----- admin -----
 
-    /** POST /api/v1/admin/payos/confirm-webhook — admin only; registers the system webhook URL with PayOS (audited). */
+    /** GET /api/v1/admin/payos/system-account — admin only; system PayOS configuration in effect (never the full keys). */
+    @GetMapping("/api/v1/admin/payos/system-account")
+    public SystemPayosStatusResponse systemAccount() {
+        return systemPayos.status();
+    }
+
+    /**
+     * PUT /api/v1/admin/payos/system-account — admin only; re-checks the admin's password, verifies the new keys with
+     * PayOS (confirm-webhook) and only then saves them (encrypted, audited); 400 on a wrong password or a failed
+     * verification, 423 while locked.
+     */
+    @PutMapping("/api/v1/admin/payos/system-account")
+    public SystemPayosStatusResponse connectSystemAccount(@Valid @RequestBody SystemPayosConnectRequest request) {
+        return systemPayos.connect(currentUserId(), request);
+    }
+
+    /**
+     * POST /api/v1/admin/payos/system-account/disconnect — admin only; re-checks the password, retires the keys entered
+     * in the app (falls back to the environment keys) and cancels their open plan links; 404 if none is stored.
+     */
+    @PostMapping("/api/v1/admin/payos/system-account/disconnect")
+    public SystemPayosStatusResponse disconnectSystemAccount(@Valid @RequestBody PasswordConfirmationRequest request) {
+        return systemPayos.disconnect(currentUserId(), request.currentPassword());
+    }
+
+    /**
+     * POST /api/v1/admin/payos/confirm-webhook — admin only; registers the system webhook URL with PayOS using the
+     * configuration in effect (audited); 400 when none is configured.
+     */
     @PostMapping("/api/v1/admin/payos/confirm-webhook")
     public WebhookConfirmResponse confirmSystemWebhook() {
-        return webhookService.confirmSystemWebhook(currentUserId());
+        return systemPayos.confirmWebhook(currentUserId());
     }
 
     /** Current user id from the security context (never trusted from the request). */

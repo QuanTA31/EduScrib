@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router'
+import { createBrowserRouter, Navigate } from 'react-router'
 import LandingPage from '../pages/landing/LandingPage.jsx'
 import AppShell from '../components/layout/AppShell.jsx'
 import { FullScreenLoader, GuestOnly, RequireLogin, RequireRole } from './guards.jsx'
@@ -54,7 +54,17 @@ export const router = createBrowserRouter([
               { path: 'tuition', ...page(() => import('../pages/teacher/tuition/TuitionPage.jsx')) },
               { path: 'billing', ...page(() => import('../pages/teacher/BillingPage.jsx')) },
               { path: 'leads', ...page(() => import('../pages/teacher/LeadsPage.jsx')) },
-              { path: 'settings', ...page(() => import('../pages/teacher/SettingsPage.jsx')) },
+              {
+                path: 'settings',
+                ...page(() => import('../pages/teacher/settings/SettingsLayout.jsx')),
+                children: [
+                  { index: true, element: <Navigate to="profile" replace /> },
+                  { path: 'profile', ...page(() => import('../pages/teacher/settings/ProfileSettingsPage.jsx')) },
+                  { path: 'payments', ...page(() => import('../pages/teacher/settings/PaymentSettingsPage.jsx')) },
+                  { path: 'calendar', ...page(() => import('../pages/teacher/settings/CalendarSettingsPage.jsx')) },
+                  { path: 'account', ...page(() => import('../pages/teacher/settings/AccountSettingsPage.jsx')) },
+                ],
+              },
               { path: 'feedback', ...page(() => import('../pages/shared/FeedbackPage.jsx')) },
               { path: 'history', ...page(() => import('../pages/teacher/AuditLogPage.jsx')) },
             ],

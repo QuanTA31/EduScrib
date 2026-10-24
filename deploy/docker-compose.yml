@@ -3,10 +3,18 @@
 # Only `web` is reachable from the internet; `be` and `db` stay on the internal compose network.
 name: eduscrib
 
+# Rotate container logs so they cannot fill the disk
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   web:
     image: ${IMAGE_PREFIX}/eduscrib-web:${TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DOMAIN: ${DOMAIN}
     ports:
@@ -24,6 +32,7 @@ services:
     image: ${IMAGE_PREFIX}/eduscrib-be:${TAG:-latest}
     restart: unless-stopped
     mem_limit: 1536m
+    logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: prod
       # Caddy terminates TLS and forwards X-Forwarded-* headers
@@ -44,6 +53,8 @@ services:
       MAIL_FROM: ${MAIL_FROM:-no-reply@eduscrib.vn}
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_CHECKSERVERIDENTITY: "true"
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       BILLING_BANK_BIN: ${BILLING_BANK_BIN:-}
       BILLING_BANK_NAME: ${BILLING_BANK_NAME:-}
@@ -69,6 +80,7 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: eduscrib
       POSTGRES_USER: eduscrib

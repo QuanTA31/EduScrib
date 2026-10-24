@@ -31,6 +31,7 @@ import org.example.be.repository.classroom.ClassEnrollmentRepository;
 import org.example.be.repository.classroom.ClassroomRepository;
 import org.example.be.exception.ApiException;
 import org.example.be.util.SecureTokens;
+import org.example.be.util.SlidingWindowLimiter;
 import org.example.be.entity.user.Student;
 import org.example.be.entity.user.TeacherProfile;
 import org.example.be.repository.user.StudentRepository;
@@ -39,21 +40,19 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -68,7 +67,9 @@ public class TestTakingService {
 
     /** Saves and submits are accepted this long after the deadline (network delays). */
     private static final long GRACE_SECONDS = 30;
-    private static final int MAX_PASSCODE_FAILURES = 10;
+    private static final int MAX_PASSCODE_FAILURES_PER_CLIENT = 10;
+    private static final int MAX_PASSCODE_FAILURES_PER_LINK = 500;
+    private static final Duration PASSCODE_WINDOW = Duration.ofMinutes(15);
     /** A test without any time limit can be resumed by link only this long after the attempt started. */
     private static final Duration RESUME_WINDOW_UNTIMED = Duration.ofHours(3);
 
@@ -85,7 +86,7 @@ public class TestTakingService {
     private final ClassroomRepository classroomRepository;
     private final PasswordEncoder passwordEncoder;
     private final AttemptAutoMatcher attemptAutoMatcher;
-    private final Map<Long, Deque<Instant>> passcodeFailures = new ConcurrentHashMap<>();
+    private final SlidingWindowLimiter limiter;
 
     // ----- entry -----
 
@@ -109,17 +110,21 @@ public class TestTakingService {
      * automatically and count as used. Otherwise the name must have attempts left and a new attempt starts.
      */
     @Transactional(noRollbackFor = ApiException.class)
-    public AttemptSessionResponse startByLink(String rawLinkToken, StartByLinkRequest request) {
+    public AttemptSessionResponse startByLink(String rawLinkToken, StartByLinkRequest request, String clientIp) {
         TestShareLink link = requireLink(rawLinkToken);
         Test test = requireOpen(link.getTestId());
         if (test.isRequiresLogin()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Bài kiểm tra này yêu cầu đăng nhập tài khoản học viên");
         }
-        checkPasscode(link, request.passcode());
-        String name = request.takerName().trim().replaceAll("\\s+", " ");
+        checkPasscode(link, request.passcode(), clientIp);
+        String name = AttemptAutoMatcher.cleanName(request.takerName());
+        if (name.isEmpty()) {
+            throw ApiException.badRequest("Vui lòng nhập họ tên");
+        }
+        String nameKey = AttemptAutoMatcher.normalizeName(name);
         Instant now = Instant.now();
         TestAttempt resumable = null;
-        for (TestAttempt unfinished : attemptRepository.findInProgressByTestAndName(test.getId(), name)) {
+        for (TestAttempt unfinished : attemptRepository.findInProgressByTestAndName(test.getId(), nameKey)) {
             if (resumable == null && isResumableByLink(test, unfinished, now)) {
                 resumable = unfinished;
             } else if (!isResumableByLink(test, unfinished, now)) {
@@ -132,10 +137,17 @@ public class TestTakingService {
             log.info("Link attempt {} resumed", resumable.getId());
             return session(test, resumable, raw, true);
         }
-        if (attemptRepository.countByTestAndName(test.getId(), name) >= test.getMaxAttemptsPerTaker()) {
+        Long matchedStudentId = attemptAutoMatcher.findUniqueStudent(test, name);
+        if (attemptRepository.countByTestAndName(test.getId(), nameKey, matchedStudentId) >= test.getMaxAttemptsPerTaker()) {
             throw ApiException.badRequest("Tên này đã dùng hết " + test.getMaxAttemptsPerTaker() + " lượt làm bài");
         }
         return createAttempt(test, link.getId(), null, name);
+    }
+
+    /** Same as {@link #startByLink(String, StartByLinkRequest, String)} for callers without a client address (seed data). */
+    @Transactional(noRollbackFor = ApiException.class)
+    public AttemptSessionResponse startByLink(String rawLinkToken, StartByLinkRequest request) {
+        return startByLink(rawLinkToken, request, "local");
     }
 
     /** Logged-in student of the test's class; resumes an unfinished attempt instead of starting a new one. */
@@ -207,7 +219,7 @@ public class TestTakingService {
     /** Attempt session by token; an overdue in-progress attempt is submitted automatically first. */
     @Transactional
     public AttemptSessionResponse session(String rawAttemptToken) {
-        TestAttempt attempt = requireAttempt(rawAttemptToken);
+        TestAttempt attempt = requireAttemptLocked(rawAttemptToken);
         Test test = testRepository.findById(attempt.getTestId()).orElseThrow();
         if (attempt.getAttemptStatus() == TestAttempt.Status.IN_PROGRESS && isPastDeadline(attempt, Instant.now())) {
             finalizeAttempt(attempt, test);
@@ -218,8 +230,9 @@ public class TestTakingService {
     /** Autosaves the chosen option of one question while the attempt is in progress (null clears the answer). */
     @Transactional
     public void saveAnswer(String rawAttemptToken, SaveAnswerRequest request) {
-        TestAttempt attempt = requireAttempt(rawAttemptToken);
-        requireInProgress(attempt);
+        TestAttempt attempt = requireAttemptLocked(rawAttemptToken);
+        Test test = testRepository.findById(attempt.getTestId()).orElseThrow();
+        requireInProgress(attempt, test);
         TestQuestion testQuestion = testQuestionRepository.findById(request.testQuestionId())
                 .filter(tq -> tq.getTestId().equals(attempt.getTestId()))
                 .orElseThrow(() -> ApiException.notFound("câu hỏi"));
@@ -244,7 +257,8 @@ public class TestTakingService {
     /** Submits an in-progress attempt (grading it) and returns the result; submitting twice just returns the result. */
     @Transactional
     public AttemptResultResponse submit(String rawAttemptToken) {
-        TestAttempt attempt = requireAttempt(rawAttemptToken);
+        // Locked read: if a concurrent close/job already finalized it, the status seen here is GRADED and we only return the result.
+        TestAttempt attempt = requireAttemptLocked(rawAttemptToken);
         Test test = testRepository.findById(attempt.getTestId()).orElseThrow();
         if (attempt.getAttemptStatus() == TestAttempt.Status.IN_PROGRESS) {
             finalizeAttempt(attempt, test);
@@ -278,6 +292,17 @@ public class TestTakingService {
     public void submitExpired() {
         for (TestAttempt attempt : attemptRepository.lockOverdueInProgress(Instant.now().minusSeconds(GRACE_SECONDS), 200)) {
             finalizeAttempt(attempt, testRepository.findById(attempt.getTestId()).orElseThrow());
+        }
+    }
+
+    /**
+     * Grades and submits every attempt of the test that is still in progress (rows are locked first so a concurrent
+     * autosave or submit waits). Called when a test is closed or deleted so nobody can keep editing answers afterwards.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void finalizeAllInProgress(Test test) {
+        for (TestAttempt attempt : attemptRepository.lockInProgressByTestId(test.getId())) {
+            finalizeAttempt(attempt, test);
         }
     }
 
@@ -393,7 +418,10 @@ public class TestTakingService {
                 .collect(Collectors.toMap(TestAttemptAnswer::getTestQuestionId, Function.identity()));
         Integer correctCount = hidden ? null : (int) answers.values().stream().filter(a -> Boolean.TRUE.equals(a.getCorrect())).count();
         List<ResultQuestion> details = List.of();
-        if (answersVisible(test, Instant.now())) {
+        boolean answersOpen = answersVisible(test, Instant.now())
+                && (test.getResultVisibility() != Test.ResultVisibility.AFTER_CLOSE
+                || !attemptRepository.existsByTestIdAndAttemptStatus(test.getId(), TestAttempt.Status.IN_PROGRESS));
+        if (answersOpen) {
             Map<Long, Question> questions = questionRepository.findByIdIn(testQuestions.stream().map(TestQuestion::getQuestionId).toList())
                     .stream().collect(Collectors.toMap(Question::getId, Function.identity()));
             Map<Long, List<QuestionChoice>> choices = mapper.choices(questions.keySet());
@@ -445,18 +473,32 @@ public class TestTakingService {
         return test;
     }
 
+    /** Attempt for the raw attempt token with a row lock held until the transaction ends; 404 otherwise. */
+    private TestAttempt requireAttemptLocked(String rawAttemptToken) {
+        return attemptRepository.findLockedByAttemptTokenHash(SecureTokens.sha256Hex(rawAttemptToken))
+                .orElseThrow(() -> ApiException.notFound("bài làm"));
+    }
+
     /** Attempt for the raw attempt token; 404 otherwise. */
     private TestAttempt requireAttempt(String rawAttemptToken) {
         return attemptRepository.findByAttemptTokenHash(SecureTokens.sha256Hex(rawAttemptToken))
                 .orElseThrow(() -> ApiException.notFound("bài làm"));
     }
 
-    /** Rejects changes to submitted attempts or after the deadline (with a short grace period). */
-    private void requireInProgress(TestAttempt attempt) {
+    /**
+     * Rejects changes to submitted attempts, to tests that were closed, unpublished or deleted, after the test's close
+     * time (plus a short grace period) and after the attempt's own deadline (same grace).
+     */
+    private void requireInProgress(TestAttempt attempt, Test test) {
         if (attempt.getAttemptStatus() != TestAttempt.Status.IN_PROGRESS) {
             throw new ApiException(HttpStatus.CONFLICT, "Bài đã nộp, không thể sửa đáp án");
         }
-        if (isPastDeadline(attempt, Instant.now().minusSeconds(GRACE_SECONDS))) {
+        Instant graceNow = Instant.now().minusSeconds(GRACE_SECONDS);
+        if (test.getDeletedAt() != null || test.getTestStatus() != Test.Status.PUBLISHED
+                || (test.getClosesAt() != null && !graceNow.isBefore(test.getClosesAt()))) {
+            throw new ApiException(HttpStatus.CONFLICT, "Bài kiểm tra đã đóng");
+        }
+        if (isPastDeadline(attempt, graceNow)) {
             throw new ApiException(HttpStatus.CONFLICT, "Đã hết giờ làm bài");
         }
     }
@@ -466,22 +508,26 @@ public class TestTakingService {
         return attempt.getDeadlineAt() != null && attempt.getDeadlineAt().isBefore(now);
     }
 
-    /** bcrypt check with a simple per-link limit against guessing (10 wrong codes / 15 minutes). */
-    private void checkPasscode(TestShareLink link, String passcode) {
-        Instant now = Instant.now();
-        Deque<Instant> failures = passcodeFailures.computeIfAbsent(link.getId(), id -> new ArrayDeque<>());
-        synchronized (failures) {
-            while (!failures.isEmpty() && failures.peekFirst().isBefore(now.minus(15, ChronoUnit.MINUTES))) {
-                failures.pollFirst();
-            }
-            if (failures.size() >= MAX_PASSCODE_FAILURES) {
-                throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Nhập sai mã quá nhiều lần, vui lòng thử lại sau 15 phút");
-            }
-            if (!passwordEncoder.matches(passcode.trim(), link.getPasscodeHash())) {
-                failures.addLast(now);
-                throw ApiException.badRequest("Mã làm bài không đúng");
-            }
+    /**
+     * bcrypt check with throttling against guessing: 10 wrong codes per (link, client IP) and 500 per link in 15 minutes.
+     * Once a limit is hit the code is not compared at all (429), so the response never reveals whether a guess was right.
+     */
+    private void checkPasscode(TestShareLink link, String passcode, String clientIp) {
+        String clientKey = "pass:" + link.getId() + ":" + clientIp;
+        String linkKey = "pass:" + link.getId();
+        // Reserve a slot before comparing so parallel requests cannot all slip past the limit; a wrong code keeps it.
+        if (!limiter.tryAcquire(clientKey, MAX_PASSCODE_FAILURES_PER_CLIENT, PASSCODE_WINDOW)) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Nhập sai mã quá nhiều lần, vui lòng thử lại sau 15 phút");
         }
+        if (!limiter.tryAcquire(linkKey, MAX_PASSCODE_FAILURES_PER_LINK, PASSCODE_WINDOW)) {
+            limiter.release(clientKey);
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Nhập sai mã quá nhiều lần, vui lòng thử lại sau 15 phút");
+        }
+        if (!passwordEncoder.matches(passcode.trim(), link.getPasscodeHash())) {
+            throw ApiException.badRequest("Mã làm bài không đúng");
+        }
+        limiter.release(clientKey);
+        limiter.release(linkKey);
     }
 
     /** Classes the test is given to (the assignment list, or the single class of older tests). */
@@ -494,14 +540,15 @@ public class TestTakingService {
     }
 
     /**
-     * Whether per-question answers may be shown: always for SCORE_AND_ANSWERS, and for AFTER_CLOSE once the test is
-     * closed or its close time has passed.
+     * Whether per-question answers may be shown by time/status: always for SCORE_AND_ANSWERS, and for AFTER_CLOSE once the
+     * test is closed or its close time plus the save grace period has passed. For AFTER_CLOSE the caller must also check
+     * that no attempt of the test is still in progress.
      */
     static boolean answersVisible(Test test, Instant now) {
         return switch (test.getResultVisibility()) {
             case SCORE_AND_ANSWERS -> true;
             case AFTER_CLOSE -> test.getTestStatus() == Test.Status.CLOSED
-                    || (test.getClosesAt() != null && !test.getClosesAt().isAfter(now));
+                    || (test.getClosesAt() != null && !test.getClosesAt().plusSeconds(GRACE_SECONDS).isAfter(now));
             default -> false;
         };
     }

@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.example.be.auth.security.AuthenticatedUser;
 import org.example.be.entity.storage.StoredFile;
 import org.example.be.util.Downloads;
+import org.example.be.util.FileTypes;
 import org.example.be.dto.material.MaterialDtos.FolderRequest;
 import org.example.be.dto.material.MaterialDtos.FolderResponse;
 import org.example.be.dto.material.MaterialDtos.MaterialDetailResponse;
@@ -169,7 +170,7 @@ public class MaterialController {
     public ResponseEntity<byte[]> studentFile(@PathVariable Long materialId) {
         StoredFile file = materialService.fileForStudent(AuthenticatedUser.currentUserId(), materialId);
         ResponseEntity<byte[]> response = download(file);
-        materialService.recordStudentAccess(materialId, isInline(file));
+        materialService.recordStudentAccess(materialId, response.getHeaders().getContentDisposition().isInline());
         return response;
     }
 
@@ -180,26 +181,17 @@ public class MaterialController {
         return Downloads.attachment(zip.content(), MediaType.parseMediaType("application/zip"), zip.fileName());
     }
 
-    /** Serves images and PDFs inline (preview) and other types as attachments. */
+    /**
+     * Serves whitelisted images and PDFs inline with the type sniffed from the bytes; everything else (SVG, HTML, XML,
+     * unknown) is an octet-stream attachment, whatever type was declared at upload.
+     */
     private ResponseEntity<byte[]> download(StoredFile file) {
-        MediaType type = mediaType(file);
-        return isInline(file) ? Downloads.inline(materialService.read(file), type, file.getOriginalFileName())
-                : Downloads.attachment(materialService.read(file), type, file.getOriginalFileName());
-    }
-
-    /** Content type of the file, or octet-stream when it cannot be parsed. */
-    private static MediaType mediaType(StoredFile file) {
-        try {
-            return MediaType.parseMediaType(file.getContentType());
-        } catch (RuntimeException e) {
-            return MediaType.APPLICATION_OCTET_STREAM;
+        byte[] content = materialService.read(file);
+        String sniffed = FileTypes.sniff(content);
+        if (FileTypes.isInlineSafe(sniffed)) {
+            return Downloads.inline(content, MediaType.parseMediaType(sniffed), file.getOriginalFileName());
         }
-    }
-
-    /** Images and PDFs are shown in the browser; everything else is downloaded. */
-    private static boolean isInline(StoredFile file) {
-        MediaType type = mediaType(file);
-        return type.getType().equals("image") || MediaType.APPLICATION_PDF.includes(type);
+        return Downloads.attachment(content, MediaType.APPLICATION_OCTET_STREAM, file.getOriginalFileName());
     }
 
     /** Id of the signed-in teacher. */

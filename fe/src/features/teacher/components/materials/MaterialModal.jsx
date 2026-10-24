@@ -21,8 +21,9 @@ import {
   useUpdateMaterial,
 } from '../../api.js'
 import { errorMessage } from '../../../../lib/api.js'
-import { downloadFile } from '../../../../lib/download.js'
+import { downloadFile, isPreviewable } from '../../../../lib/download.js'
 import { dateTime, fileSize } from '../../../../lib/format.js'
+import { CLASS_STATUS } from '../../../../lib/labels.js'
 
 const fail = (e) => toast.error(errorMessage(e))
 
@@ -178,17 +179,23 @@ function ShareForm({ detail }) {
   const [classIds, setClassIds] = useState(m.sharedClasses.map((c) => c.id))
   const [studentIds, setStudentIds] = useState(m.sharedStudents.map((s) => s.id))
   const toggle = (list, setList, id) => setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
+  // Only open classes can receive new shares; inactive classes already shared stay listed so they can be unshared
+  const shareableClasses = classes.data?.filter(
+    (c) => c.classStatus === 'ACTIVE' || m.sharedClasses.some((s) => s.id === c.id),
+  )
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-ink-muted">Học viên có tài khoản thấy tài liệu ở mục “Tài liệu” và nhận thông báo khi được chia sẻ mới.</p>
       <fieldset>
         <legend className="mb-2 text-sm font-medium">Cả lớp</legend>
         <div className="flex flex-wrap gap-2">
-          {classes.data?.map((c) => (
+          {shareableClasses?.map((c) => (
             <Chip key={c.id} active={classIds.includes(c.id)} onClick={() => toggle(classIds, setClassIds, c.id)}>
               {c.className}
+              {c.classStatus !== 'ACTIVE' && ` · ${CLASS_STATUS[c.classStatus]?.label ?? c.classStatus}`}
             </Chip>
           ))}
+          {shareableClasses?.length === 0 && <p className="text-sm text-ink-muted">Chưa có lớp đang mở.</p>}
         </div>
       </fieldset>
       <fieldset>
@@ -235,7 +242,7 @@ function MaterialDialog({ materialId, onClose }) {
             variant="secondary"
             onClick={() =>
               downloadFile(`/teacher/materials/${m.id}/file`, {
-                open: m.contentType === 'application/pdf' || m.contentType?.startsWith('image/'),
+                open: isPreviewable(m.contentType),
                 fallbackName: m.fileName,
               }).catch((e) => toast.error(e.message))
             }

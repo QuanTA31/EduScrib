@@ -31,7 +31,7 @@ class DatabaseSchemaTest extends IntegrationTest {
         assertThat(schemas).containsExactlyInAnyOrder("classroom", "finance", "identity", "learning", "platform", "subscription");
     }
 
-    /** Table counts per schema match the design (82 in total). */
+    /** Table counts per schema match the design (84 in total). */
     @Test
     void tableCountPerSchema() {
         Map<String, Long> counts = jdbc.sql("""
@@ -43,8 +43,8 @@ class DatabaseSchemaTest extends IntegrationTest {
                 .query((rs, i) -> Map.entry(rs.getString(1), rs.getLong(2))).list().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         assertThat(counts).containsEntry("identity", 13L).containsEntry("classroom", 9L).containsEntry("learning", 24L)
-                .containsEntry("finance", 17L).containsEntry("subscription", 10L).containsEntry("platform", 9L);
-        assertThat(counts.values().stream().mapToLong(Long::longValue).sum()).isEqualTo(82L);
+                .containsEntry("finance", 18L).containsEntry("subscription", 11L).containsEntry("platform", 9L);
+        assertThat(counts.values().stream().mapToLong(Long::longValue).sum()).isEqualTo(84L);
     }
 
     /** The ten views exist per schema and each can be selected from. */

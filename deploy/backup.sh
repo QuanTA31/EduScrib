@@ -3,6 +3,8 @@
 # Install on the server:  crontab -e  ->  0 3 * * * /opt/eduscrib/backup.sh >> /opt/eduscrib/backups/backup.log 2>&1
 # Copy backups off the VM too (Cloud Storage bucket or a GCP scheduled disk snapshot).
 set -euo pipefail
+# Backups contain personal data: owner-only permissions on every file and directory created below
+umask 077
 
 APP_DIR=/opt/eduscrib
 OUT_DIR="$APP_DIR/backups"

@@ -151,13 +151,6 @@
 <!--            <artifactId>spring-ai-openai-spring-boot-starter</artifactId>-->
 <!--            <version>0.8.1</version>-->
 <!--        </dependency>-->
-
-        <!-- 3. Apache POI (Xuất file Excel báo cáo học phí/danh sách lớp) -->
-        <dependency>
-            <groupId>org.apache.poi</groupId>
-            <artifactId>poi-ooxml</artifactId>
-            <version>5.2.5</version>
-        </dependency>
     </dependencies>
 
     <build>
@@ -165,6 +158,12 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- spring-boot:run (and start-dev.bat) keep running the dev profile; deployments must set one explicitly -->
+                    <profiles>
+                        <profile>dev</profile>
+                    </profiles>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

@@ -51,4 +51,29 @@ public final class PayosDtos {
 
     public record WebhookConfirmResponse(boolean confirmed, String webhookUrl, String message) {
     }
+
+    /**
+     * EduScrib's system PayOS keys entered by the admin (trimmed before saving) plus the admin's password, re-checked
+     * before anything is verified or saved.
+     */
+    public record SystemPayosConnectRequest(
+            @NotBlank(message = "Nhập Client ID") @Size(max = 100) String clientId,
+            @NotBlank(message = "Nhập API Key") @Size(max = 200) String apiKey,
+            @NotBlank(message = "Nhập Checksum Key") @Size(max = 200) String checksumKey,
+            @NotBlank(message = "Nhập mật khẩu để xác nhận") @Size(max = 200) String currentPassword) {
+    }
+
+    /**
+     * State of the system PayOS account in effect. source: DATABASE (entered in the app), ENVIRONMENT (eduscrib.payos.*)
+     * or NONE. *Last4: last 4 characters of the keys in effect (never the full keys); connectedAt: null for the
+     * environment; storedKeysUnreadable: an active database row exists but cannot be decrypted (the source then falls
+     * back to the environment or NONE); environmentClientIdLast4: null when the environment keys are not set;
+     * openCheckouts: pending, unexpired plan links of the source in effect.
+     */
+    public record SystemPayosStatusResponse(boolean configured, String source, String clientIdLast4, String apiKeyLast4,
+                                            String checksumKeyLast4, Instant connectedAt, Instant webhookConfirmedAt,
+                                            String lastError, String webhookUrl, boolean storedKeysUnreadable,
+                                            boolean environmentConfigured, String environmentClientIdLast4,
+                                            long openCheckouts) {
+    }
 }

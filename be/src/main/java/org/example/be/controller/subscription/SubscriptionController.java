@@ -2,8 +2,11 @@ package org.example.be.controller.subscription;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.example.be.auth.dto.AuthDtos.PasswordConfirmationRequest;
 import org.example.be.auth.security.AuthenticatedUser;
 import org.example.be.util.Downloads;
+import org.example.be.dto.subscription.SubscriptionDtos.AdminBillingAccountResponse;
+import org.example.be.dto.subscription.SubscriptionDtos.BillingAccountUpdateRequest;
 import org.example.be.dto.subscription.SubscriptionDtos.BillingResponse;
 import org.example.be.dto.subscription.SubscriptionDtos.PaymentRequestResponse;
 import org.example.be.dto.subscription.SubscriptionDtos.PlanOrderRequest;
@@ -18,6 +21,7 @@ import org.example.be.dto.subscription.SubscriptionDtos.StorageAddonRequest;
 import org.example.be.dto.subscription.SubscriptionDtos.StorageAddonResponse;
 import org.example.be.dto.subscription.SubscriptionDtos.TeacherPlanResponse;
 import org.example.be.dto.subscription.SubscriptionDtos.UsageResponse;
+import org.example.be.service.subscription.BillingAccountService;
 import org.example.be.service.subscription.PlanQuotaService;
 import org.example.be.service.subscription.StorageAddonService;
 import org.example.be.service.subscription.SubscriptionBillingService;
@@ -45,6 +49,7 @@ public class SubscriptionController {
     private final SubscriptionBillingService billingService;
     private final PlanQuotaService planQuotaService;
     private final StorageAddonService storageAddonService;
+    private final BillingAccountService billingAccountService;
 
     /** GET /api/v1/public/plans — public; active plans with current prices, limits and features (pricing page). */
     @GetMapping("/api/v1/public/plans")
@@ -156,6 +161,30 @@ public class SubscriptionController {
     @PutMapping("/api/v1/admin/storage-addons/{addonId}")
     public StorageAddonResponse updateStorageAddon(@PathVariable Long addonId, @Valid @RequestBody StorageAddonRequest request) {
         return storageAddonService.update(AuthenticatedUser.currentUserId(), addonId, request);
+    }
+
+    /** GET /api/v1/admin/billing-account — admin only; receiving bank account in effect for plan payments (VietQR). */
+    @GetMapping("/api/v1/admin/billing-account")
+    public AdminBillingAccountResponse billingAccount() {
+        return billingAccountService.adminView();
+    }
+
+    /**
+     * PUT /api/v1/admin/billing-account — admin only; re-checks the admin's password and saves the receiving bank
+     * account (takes precedence over the environment values; audited); 400 on a wrong password, 423 while locked.
+     */
+    @PutMapping("/api/v1/admin/billing-account")
+    public AdminBillingAccountResponse saveBillingAccount(@Valid @RequestBody BillingAccountUpdateRequest request) {
+        return billingAccountService.save(AuthenticatedUser.currentUserId(), request);
+    }
+
+    /**
+     * POST /api/v1/admin/billing-account/reset — admin only; re-checks the password and deletes the account entered in
+     * the app (the environment values apply again); 404 if none is stored.
+     */
+    @PostMapping("/api/v1/admin/billing-account/reset")
+    public AdminBillingAccountResponse resetBillingAccount(@Valid @RequestBody PasswordConfirmationRequest request) {
+        return billingAccountService.reset(AuthenticatedUser.currentUserId(), request.currentPassword());
     }
 
     /**

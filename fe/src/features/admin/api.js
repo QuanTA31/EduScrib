@@ -90,5 +90,16 @@ export const useConfirmPayment = () =>
   )
 export const useRejectPayment = () =>
   useAdminMutation(({ id, note }) => api.post(`/admin/subscription-payments/${id}/reject`, { note }).then((r) => r.data))
-// Registers the system PayOS webhook URL with PayOS: { confirmed, webhookUrl, message }
-export const useConfirmSystemPayosWebhook = () => useMutation({ mutationFn: () => api.post('/admin/payos/confirm-webhook').then((r) => r.data) })
+// Registers the system PayOS webhook URL with PayOS: { confirmed, webhookUrl, message } (refreshes the payment settings)
+export const useConfirmSystemPayosWebhook = () => useAdminMutation(() => api.post('/admin/payos/confirm-webhook').then((r) => r.data))
+// ----- payment settings: system PayOS account + receiving bank account (each write re-checks the admin password) -----
+export const useSystemPayos = () => useQuery({ queryKey: ['admin', 'payos-system'], queryFn: () => get('/payos/system-account') })
+// body: { clientId, apiKey, checksumKey, currentPassword }; verified with PayOS before saving
+export const useConnectSystemPayos = () => useAdminMutation((body) => api.put('/admin/payos/system-account', body).then((r) => r.data))
+export const useDisconnectSystemPayos = () =>
+  useAdminMutation((currentPassword) => api.post('/admin/payos/system-account/disconnect', { currentPassword }).then((r) => r.data))
+export const useBillingAccount = () => useQuery({ queryKey: ['admin', 'billing-account'], queryFn: () => get('/billing-account') })
+// body: { bankBin, bankShortName, accountNumber, accountHolderName, currentPassword }
+export const useSaveBillingAccount = () => useAdminMutation((body) => api.put('/admin/billing-account', body).then((r) => r.data))
+export const useResetBillingAccount = () =>
+  useAdminMutation((currentPassword) => api.post('/admin/billing-account/reset', { currentPassword }).then((r) => r.data))

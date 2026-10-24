@@ -11,7 +11,7 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/eduscrib
     username: postgres
-    password: ĐIỀN_MẬT_KHẨU_DB
+    password: DOI_TOI
   # Gửi email thật (cần thêm eduscrib.mail.enabled: true)
   # mail:
   #   host: smtp.gmail.com
@@ -22,11 +22,12 @@ spring:
 eduscrib:
   security:
     # Bắt buộc khi deploy: chuỗi ngẫu nhiên ≥ 32 ký tự (vd. `openssl rand -base64 48`)
-    jwt-secret: ĐIỀN_CHUỖI_BÍ_MẬT_DÀI_ÍT_NHẤT_32_KÝ_TỰ
+    # Giữ nguyên "DOI_TOI" thì app không khởi động (ProductionSafetyCheck)
+    jwt-secret: DOI_TOI
   admin:
     # Tài khoản admin duy nhất, chỉ được tạo ở lần chạy đầu tiên
     email: admin@ten-mien-cua-ban.vn
-    initial-password: ĐIỀN_MẬT_KHẨU_ADMIN_BAN_ĐẦU
+    initial-password: DOI_TOI
   # Địa chỉ web app (dùng trong link email, iCal)
   app-url: https://ten-mien-cua-ban.vn
   # mail:
@@ -36,16 +37,18 @@ eduscrib:
     local-root: ./data/storage
   google:
     client-id: ""
-  # Tài khoản nhận tiền mua gói (VietQR)
+  # Tài khoản nhận tiền mua gói (VietQR) — chỉ là giá trị dự phòng: tài khoản admin nhập ở
+  # /admin/payment-settings (Cài đặt thanh toán) được ưu tiên.
   billing:
     bank-bin: ""
     bank-short-name: ""
     account-number: ""
     account-holder-name: ""
-  # Tài khoản PayOS của EduScrib (thanh toán gói tự động). Lấy 3 khoá ở my.payos.vn → Kênh thanh toán.
-  # Để trống = chỉ VietQR + admin xác nhận tay. Học phí dùng PayOS riêng của từng giáo viên (nhập trong app).
-  # URL webhook hệ thống cần đăng ký: {webhook-base-url}/api/v1/public/payos/webhooks/system
-  # (nút "Xác minh webhook PayOS" ở trang admin Thanh toán gói, hoặc nhập tay ở my.payos.vn).
+  # Tài khoản PayOS của EduScrib (thanh toán gói tự động) — chỉ là giá trị dự phòng: khoá admin kết nối ở
+  # trang Cài đặt thanh toán /admin/payment-settings được ưu tiên. Lấy 3 khoá ở my.payos.vn → Kênh thanh toán.
+  # Không có khoá ở cả hai nơi = chỉ VietQR + admin xác nhận tay. Học phí dùng PayOS riêng của từng giáo viên.
+  # URL webhook hệ thống: {webhook-base-url}/api/v1/public/payos/webhooks/system — tự đăng ký khi admin kết nối
+  # trong app (cần URL public, vd. ngrok khi chạy local), hoặc nút "Xác minh lại webhook" ở /admin/payment-settings.
   payos:
     client-id: ""
     api-key: ""

@@ -37,6 +37,11 @@ public final class AuthDtos {
             @NotBlank @Size(min = 8, max = 128, message = "Mật khẩu tối thiểu 8 ký tự") String newPassword) {
     }
 
+    /** Current password typed again to confirm a sensitive action (admin payment settings). */
+    public record PasswordConfirmationRequest(
+            @NotBlank(message = "Nhập mật khẩu để xác nhận") @Size(max = 200) String currentPassword) {
+    }
+
     /**
      * needsDisplayName: a student who signed up with Google must confirm the name teachers will see.
      * twoFactorMandatory: the admin must keep 2FA on (and set it up before using the admin area).

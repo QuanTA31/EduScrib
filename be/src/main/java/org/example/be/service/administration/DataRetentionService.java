@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -16,13 +17,17 @@ import java.util.Map;
 
 /**
  * Deletes data that has no use after a while so the busiest tables stay small: expired login tokens, old in-app
- * notifications and sent/failed emails (periods in {@code eduscrib.retention}). Business records (attendance,
- * invoices, grades, test attempts) and audit logs are never touched.
+ * notifications and sent/failed emails (periods in {@code eduscrib.retention}), and the encrypted keys of system PayOS
+ * accounts the admin replaced or disconnected (kept a while so late webhooks of old links are still recorded).
+ * Business records (attendance, invoices, grades, test attempts) and audit logs are never touched.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class DataRetentionService {
+
+    /** Minimum time the keys of a retired system PayOS account are kept. */
+    private static final Duration RETIRED_PAYOS_KEYS_KEPT = Duration.ofDays(7);
 
     /** Rows deleted per statement; each batch commits on its own so locks stay short. */
     private static final int BATCH_SIZE = 5000;
@@ -60,7 +65,30 @@ public class DataRetentionService {
         deleted.put("email_deliveries", deleteInBatches("platform.email_deliveries",
                 "delivery_status <> 'QUEUED' and created_at < ?",
                 Timestamp.from(now.minus(retention.emailDays(), ChronoUnit.DAYS))));
+        deleted.put("system_payos_keys", eraseRetiredPayosKeys(now));
         return deleted;
+    }
+
+    /**
+     * Erases the encrypted keys of system PayOS accounts retired longer than max(7 days, link lifetime + 1 day) ago:
+     * by then no link created with them can still be paid or reconciled. The rows themselves stay (checkouts and audit
+     * logs point to them).
+     *
+     * @return number of accounts whose keys were erased
+     */
+    private int eraseRetiredPayosKeys(Instant now) {
+        Duration keep = properties.payosLinkTtl().plusDays(1);
+        if (keep.compareTo(RETIRED_PAYOS_KEYS_KEPT) < 0) {
+            keep = RETIRED_PAYOS_KEYS_KEPT;
+        }
+        return jdbc.sql("""
+                        update finance.system_payos_accounts
+                        set client_id_encrypted = null, api_key_encrypted = null, checksum_key_encrypted = null,
+                            keys_erased_at = ?
+                        where keys_erased_at is null and retired_at < ?
+                        """)
+                .params(Timestamp.from(now), Timestamp.from(now.minus(keep)))
+                .update();
     }
 
     /**

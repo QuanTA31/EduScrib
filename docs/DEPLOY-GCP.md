@@ -162,6 +162,7 @@ Lưu trong nano: `Ctrl+O`, `Enter`, `Ctrl+X`. Rồi `chmod 600 /opt/eduscrib/.en
 - Deploy: chỉ cần push `main`. Rollback: trên VM `TAG=<sha cũ> docker compose up -d` (image tag là SHA commit; xem ở GitHub Packages).
 - Xem log: `docker compose logs -f --tail=200 be` (hoặc `web`, `db`).
 - Khởi động lại: `docker compose restart be`.
+- **Bật CSP thật (sau lần deploy gói bảo mật B):** CSP đang ở `Content-Security-Policy-Report-Only` (`fe/Caddyfile`). Mở DevTools Console ở: đăng nhập Google, quét OCR (`/app/materials`), VietQR (`/learn/tuition`, `/pay/:token`), xem PDF/ảnh tài liệu, PayOS return, và quét OCR một ảnh + một PDF scan (Tesseract chạy WebAssembly trong worker, pdfjs-dist cũng có thể dùng wasm; CSP đã có `'wasm-unsafe-eval'`). Không còn cảnh báo CSP thì đổi tên header thành `Content-Security-Policy`, build lại image `web` và deploy. `object-src` đang là `blob:` (xem PDF mở bằng blob URL): thử đổi sang `'none'`, giữ `'none'` nếu PDF trong tab blob vẫn hiển thị.
 - Tiết kiệm credit: **Stop** VM khi chưa dùng (Compute Engine → VM instances); ổ đĩa và IP tĩnh vẫn tính phí nhẹ. Hết 90 ngày dùng thử Google yêu cầu nâng cấp tài khoản, nếu không VM bị dừng.
 - Dữ liệu nằm trong volume Docker (`eduscrib_pgdata`, `eduscrib_storage`, `eduscrib_caddy_data`); **không** chạy `docker compose down -v` vì sẽ xoá sạch dữ liệu và chứng chỉ.
 
@@ -324,6 +325,8 @@ services:
       MAIL_FROM: ${MAIL_FROM:-no-reply@eduscrib.vn}
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "true"          # refuse to send mail without TLS
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_CHECKSERVERIDENTITY: "true"    # verify the SMTP server certificate
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       BILLING_BANK_BIN: ${BILLING_BANK_BIN:-}
       BILLING_BANK_NAME: ${BILLING_BANK_NAME:-}
@@ -499,13 +502,15 @@ jobs:
 
       - name: Prepare SSH
         env:
-          VM_HOST: ${{ secrets.VM_HOST }}
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts
+          # Host key pinned in the VM_KNOWN_HOSTS secret (no ssh-keyscan: it would trust whatever answers first)
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
 
       - name: Copy compose file and backup script
         env:
@@ -525,11 +530,17 @@ jobs:
           TAG: ${{ github.sha }}
         run: |
           printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
-            "docker login ghcr.io -u '$GHCR_USER' --password-stdin \
+            "trap 'docker logout ghcr.io' EXIT; \
+             docker login ghcr.io -u '$GHCR_USER' --password-stdin \
              && cd /opt/eduscrib \
              && TAG='$TAG' docker compose pull web be \
              && TAG='$TAG' docker compose up -d --remove-orphans \
-             && docker logout ghcr.io \
              && docker image prune -f \
              && docker compose ps"
 ```
+
+Bản trên là rút gọn; file thật `.github/workflows/deploy.yml` còn tách `permissions` theo job (build: `packages: write`, deploy: `packages: read`) và pin action theo commit SHA.
+
+**Secret `VM_KNOWN_HOSTS` (bắt buộc trước khi chạy workflow):** từ một máy tin cậy chạy `ssh-keyscan -H <VM_HOST>`, đối chiếu fingerprint với GCP console (Serial console / `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` trên VM), rồi dán toàn bộ output vào GitHub → Settings → Secrets → `VM_KNOWN_HOSTS`. Tạo lại secret khi VM bị dựng lại (host key đổi).
+
+**Profile:** ứng dụng không còn profile mặc định. Compose đặt `SPRING_PROFILES_ACTIVE=prod`; thiếu profile, `jwt-secret` ngắn dưới 32 byte hoặc còn giá trị mẫu (`dev-only`, `DOI_TOI`, `change-me`…) thì BE không khởi động (`ProductionSafetyCheck`).

@@ -60,6 +60,7 @@ public class PayosCheckoutService {
     private final PayosCheckoutRepository checkoutRepository;
     private final PayosTransactionRepository transactionRepository;
     private final TeacherPayosAccountService accountService;
+    private final SystemPayosAccountService systemPayos;
     private final InvoiceService invoiceService;
     private final TuitionInvoiceRepository invoiceRepository;
     private final StudentPortalService portalService;
@@ -94,13 +95,13 @@ public class PayosCheckoutService {
 
     /**
      * PayOS link (EduScrib's account) for the teacher's own pending plan payment; 404 when not theirs or not pending,
-     * 400 when the system PayOS account is not configured.
+     * 400 when no system PayOS configuration is in effect. The new link remembers the system account it was created
+     * with (null = environment keys), so its webhook and reconciliation keep using those keys.
      */
     @Transactional
     public CheckoutResponse subscriptionCheckout(Long teacherId, Long paymentId) {
-        if (!properties.payosConfigured()) {
-            throw ApiException.badRequest("Chưa bật thanh toán PayOS");
-        }
+        SystemPayosAccountService.ActiveConfig config = systemPayos.active()
+                .orElseThrow(() -> ApiException.badRequest("Chưa bật thanh toán PayOS"));
         PendingPlanPayment payment = billingService.pendingPaymentForTeacher(teacherId, paymentId)
                 .orElseThrow(() -> ApiException.notFound("yêu cầu thanh toán"));
         String reference = payment.transferReference();
@@ -108,8 +109,9 @@ public class PayosCheckoutService {
                 ? reference : PayosSignature.fallbackDescription(orderCode);
         List<PayosCheckout> open = checkoutRepository.findBySubscriptionPaymentIdAndCheckoutStatusOrderByCreatedAtDesc(
                 paymentId, PayosCheckout.Status.PENDING);
-        PayosCheckout checkout = reuseOrCreate(open, systemCredentials(), payment.amount(), description, created -> {
+        PayosCheckout checkout = reuseOrCreate(open, config.credentials(), payment.amount(), description, created -> {
             created.setPurpose(PayosCheckout.Purpose.SUBSCRIPTION);
+            created.setSystemAccountId(config.accountId());
             created.setTeacherId(teacherId);
             created.setSubscriptionPaymentId(paymentId);
             created.setCreatedByUserId(teacherId);
@@ -394,24 +396,20 @@ public class PayosCheckoutService {
         for (PayosCheckout checkout : open) {
             checkout.setCheckoutStatus(PayosCheckout.Status.CANCELLED);
             checkoutRepository.save(checkout);
-            if (properties.payosConfigured()) {
-                cancelQuietly(systemCredentials(), checkout.getOrderCode(), "Yêu cầu thanh toán đã đóng");
-            }
+            systemPayos.credentialsForCheckout(checkout.getSystemAccountId())
+                    .ifPresent(c -> cancelQuietly(c, checkout.getOrderCode(), "Yêu cầu thanh toán đã đóng"));
         }
     }
 
     // ----- helpers -----
 
-    /** EduScrib's own PayOS keys (plan payments). */
-    PayosGateway.Credentials systemCredentials() {
-        EduscribProperties.Payos payos = properties.payos();
-        return new PayosGateway.Credentials(payos.clientId(), payos.apiKey(), payos.checksumKey());
-    }
-
-    /** Keys of the PayOS account a checkout was created with; empty when no longer available. */
+    /**
+     * Keys of the PayOS account a checkout was created with (plan: the system account stored on the link, null =
+     * environment keys; tuition: the teacher's account); empty when no longer available.
+     */
     private Optional<PayosGateway.Credentials> credentialsFor(PayosCheckout checkout) {
         if (checkout.getPurpose() == PayosCheckout.Purpose.SUBSCRIPTION) {
-            return properties.payosConfigured() ? Optional.of(systemCredentials()) : Optional.empty();
+            return systemPayos.credentialsForCheckout(checkout.getSystemAccountId());
         }
         return accountService.credentials(checkout.getTeacherId());
     }

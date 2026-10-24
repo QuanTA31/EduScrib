@@ -1,8 +1,6 @@
 spring:
   application:
     name: eduscrib
-  profiles:
-    default: dev
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/eduscrib}
     username: ${DB_USERNAME:postgres}
@@ -71,13 +69,17 @@ eduscrib:
     local-root: ${STORAGE_ROOT:./data/storage}
   google:
     client-id: ${GOOGLE_CLIENT_ID:}
+  # Bank account receiving plan payments (VietQR) — fallback only: the account the admin enters at
+  # /admin/payment-settings (subscription.billing_bank_accounts) takes precedence.
   billing:
     bank-bin: ${BILLING_BANK_BIN:}
     bank-short-name: ${BILLING_BANK_NAME:}
     account-number: ${BILLING_ACCOUNT_NUMBER:}
     account-holder-name: ${BILLING_ACCOUNT_HOLDER:}
-  # EduScrib's own PayOS account (plan payments). Blank keys = plans are paid by VietQR + admin confirmation only.
+  # EduScrib's own PayOS account (plan payments) — fallback only: keys the admin connects at /admin/payment-settings
+  # (finance.system_payos_accounts) take precedence. No keys anywhere = plans are paid by VietQR + admin confirmation.
   # Teachers connect their own PayOS account for tuition in the app (keys stored encrypted in the database).
+  # api-base-url, webhook-base-url and link-ttl-hours are always read from here.
   payos:
     client-id: ${PAYOS_CLIENT_ID:}
     api-key: ${PAYOS_API_KEY:}

@@ -26,12 +26,41 @@ public class AttemptAutoMatcher {
     private final ClassEnrollmentRepository enrollmentRepository;
     private final StudentRepository studentRepository;
 
-    /** Normalizes a name for comparison: NFC, trimmed, single spaces, lower case; null becomes empty. */
-    public static String normalizeName(String name) {
+    /**
+     * Cleans a typed name but keeps its letter case (for storing and display): NFC, invisible format characters
+     * (zero-width space/joiner, BOM, soft hyphen…) removed, whitespace collapsed to single spaces, trimmed; null becomes empty.
+     */
+    public static String cleanName(String name) {
         if (name == null) {
             return "";
         }
-        return Normalizer.normalize(name, Normalizer.Form.NFC).trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        String nfc = Normalizer.normalize(name, Normalizer.Form.NFC).replaceAll("\\p{Cf}", "");
+        return nfc.replaceAll("[\\s\\p{Z}]+", " ").trim();
+    }
+
+    /** Normalizes a name for comparison: {@link #cleanName} then lower case; null becomes empty. */
+    public static String normalizeName(String name) {
+        return cleanName(name).toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * The id of the single student currently enrolled in the test's assigned classes whose normalized name equals the
+     * given name, or null when there is none or more than one (or the test has no assigned class).
+     */
+    public Long findUniqueStudent(Test test, String name) {
+        String taker = normalizeName(name);
+        Set<Long> classIds = TestTakingService.assignedClasses(test);
+        if (taker.isEmpty() || classIds.isEmpty()) {
+            return null;
+        }
+        List<Long> studentIds = classIds.stream()
+                .flatMap(classId -> enrollmentRepository.findCurrentByClassId(classId).stream())
+                .map(ClassEnrollment::getStudentId).distinct().toList();
+        List<Long> matches = studentRepository.findAllById(studentIds).stream()
+                .filter(s -> s.getDeletedAt() == null)
+                .filter(s -> normalizeName(s.getDisplayName()).equals(taker))
+                .map(Student::getId).collect(Collectors.toList());
+        return matches.size() == 1 ? matches.getFirst() : null;
     }
 
     /**
@@ -45,22 +74,11 @@ public class AttemptAutoMatcher {
         if (attempt.getStudentId() != null || attempt.getMatchedStudentId() != null) {
             return false;
         }
-        String taker = normalizeName(attempt.getTakerName());
-        Set<Long> classIds = TestTakingService.assignedClasses(test);
-        if (taker.isEmpty() || classIds.isEmpty()) {
+        Long studentId = findUniqueStudent(test, attempt.getTakerName());
+        if (studentId == null) {
             return false;
         }
-        List<Long> studentIds = classIds.stream()
-                .flatMap(classId -> enrollmentRepository.findCurrentByClassId(classId).stream())
-                .map(ClassEnrollment::getStudentId).distinct().toList();
-        List<Long> matches = studentRepository.findAllById(studentIds).stream()
-                .filter(s -> s.getDeletedAt() == null)
-                .filter(s -> normalizeName(s.getDisplayName()).equals(taker))
-                .map(Student::getId).collect(Collectors.toList());
-        if (matches.size() != 1) {
-            return false;
-        }
-        attempt.setMatchedStudentId(matches.getFirst());
+        attempt.setMatchedStudentId(studentId);
         attempt.setMatchedByUserId(null);
         return true;
     }

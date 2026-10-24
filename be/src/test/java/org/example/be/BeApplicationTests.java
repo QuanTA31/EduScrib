@@ -13,4 +13,13 @@ class BeApplicationTests {
     void contextLoads() {
     }
 
+    /** The POI version on the classpath is at least 5.4.0 (SEC-15: older versions have known vulnerabilities). */
+    @Test
+    void poiVersionIsPatched() {
+        String[] parts = org.apache.poi.Version.getVersion().split("\\.");
+        int major = Integer.parseInt(parts[0]);
+        int minor = Integer.parseInt(parts[1]);
+        org.assertj.core.api.Assertions.assertThat(major * 1000 + minor).isGreaterThanOrEqualTo(5 * 1000 + 4);
+    }
+
 }

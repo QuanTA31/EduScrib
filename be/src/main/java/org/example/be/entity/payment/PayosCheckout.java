@@ -90,4 +90,11 @@ public class PayosCheckout extends BaseEntity {
     /** Null when created from the public /pay link. */
     @Column(name = "created_by_user_id")
     private Long createdByUserId;
+
+    /**
+     * System PayOS account (finance.system_payos_accounts) a plan link was created with; NULL = environment keys.
+     * Tuition links: always NULL (they use the teacher's own account).
+     */
+    @Column(name = "system_account_id")
+    private Long systemAccountId;
 }

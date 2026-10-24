@@ -25,6 +25,7 @@ Ký hiệu: **GV** = giáo viên, **HV** = học viên, **AD** = admin, `→` = 
 
 3. **Link làm bài không cần tài khoản**: tìm dòng `Demo test link` trong log BE, mã `123456`.
 4. **Email**: mặc định không gửi thật, chỉ ghi vào bảng `platform.email_deliveries` + log BE. Muốn xem email thật: bật `MAIL_ENABLED=true` (mailpit/SMTP).
+4b. **Profile & header (bảo mật gói A)**: BE không còn profile mặc định — `./mvnw spring-boot:run` / `start-dev.bat` vẫn chạy `dev`; chạy từ IDE phải thêm `--spring.profiles.active=dev`. Sau deploy kiểm header: `curl -I https://<domain>/` phải có `Strict-Transport-Security`, `X-Frame-Options: DENY`, `Permissions-Policy`, `Content-Security-Policy-Report-Only`, không có `Server`; mở DevTools xem cảnh báo CSP ở đăng nhập Google, quét OCR, VietQR (`/learn/tuition`, `/pay/:token`), PayOS return.
 5. **Google**: nút "Tiếp tục với Google" chỉ hiện khi có `GOOGLE_CLIENT_ID`; không có thì bỏ qua các mục Google.
 6. Nên test mỗi màn ở **desktop (≥1280px)** và **mobile (390px)** — mobile có drawer menu, HV có thanh điều hướng dưới.
 
@@ -37,7 +38,7 @@ Ký hiệu: **GV** = giáo viên, **HV** = học viên, **AD** = admin, `→` = 
 |---|---|---|
 | `/` | Landing page | Header: Tính năng (`/#tinh-nang`), Module (`/#module`), Học viên & phụ huynh (`/#hoc-vien`), Bảng giá |
 | `/bang-gia` | Bảng giá + FAQ | Giá gói lấy từ DB |
-| `/t/:slug` | Trang giới thiệu GV + form đăng ký học | VD slug của cô Hà: xem ở `/app/settings` |
+| `/t/:slug` | Trang giới thiệu GV + form đăng ký học | VD slug của cô Hà: xem ở `/app/settings/profile` |
 | `/test/:token` | Phòng thi bằng link + mã | Link trong log BE |
 | `/pay/:token` | Trang thanh toán phiếu học phí (PayOS) | GV lấy bằng "Sao chép link thanh toán" trong modal phiếu (mục 11.3); cần GV đã bật PayOS |
 | `/payment/result?ref=…` | Kết quả thanh toán PayOS | PayOS chuyển về sau khi trả/huỷ |
@@ -74,7 +75,7 @@ Ký hiệu: **GV** = giáo viên, **HV** = học viên, **AD** = admin, `→` = 
 | `/app/tuition` (`?filter=…`, `?view=students`) | Học phí | View Phiếu học phí / Theo học viên; lọc Tất cả · Nháp · Chưa đóng · Quá hạn · Đã đóng |
 | `/app/billing` | Gói & thanh toán | Mua/gia hạn gói EduScrib |
 | `/app/leads` | Đăng ký học | Lead từ trang giới thiệu |
-| `/app/settings` | Cài đặt | Hồ sơ, ảnh, kinh nghiệm, VietQR, nhắc phí, gói, iCal, xoá tài khoản |
+| `/app/settings` (→ `profile`) | Cài đặt | 4 tab: `/app/settings/profile` (hồ sơ, ảnh, kinh nghiệm), `/payments` (VietQR, PayOS, nhắc phí), `/calendar` (iCal), `/account` (gói, đổi mật khẩu, xoá tài khoản) |
 | `/app/history` | Nhật ký thay đổi | Audit log của GV |
 | `/app/feedback` | Góp ý | Gửi góp ý, xem trả lời |
 
@@ -159,6 +160,11 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] **Mất mạng khi làm bài** (DevTools → Offline): chọn đáp án → sau vài giây "Chưa lưu N câu" + nút "Thử lại", ô số câu viền đỏ; bật mạng → Thử lại → "đã lưu". Nộp khi còn câu chưa lưu → hỏi xác nhận; hết giờ thì nộp luôn.
 - [ ] Vào sát giờ đóng (giờ đóng sớm hơn bắt đầu + thời lượng) → khối cam cảnh báo chỉ còn khoảng N phút.
 - [ ] "Nộp bài" (nút trên và nút cuối trang) khi còn câu trống → hỏi "Còn N câu chưa làm. Vẫn nộp bài?".
+- [ ] **Khoá sau khi đóng:** GV bấm "Đóng bài" (hoặc xoá bài) khi HV đang làm → HV chọn thêm đáp án thấy toast "Bài kiểm tra đã đóng" và chuyển sang kết quả; lượt dở đã được nộp/chấm tự động ở tab Bài làm. Đặt giờ đóng rồi chờ qua giờ + 30 giây → không lưu được nữa.
+- [ ] Bài "đáp án sau khi đóng đề": sau giờ đóng, người đã nộp chưa thấy đáp án nếu còn người khác đang làm dở; hết lượt dở mới thấy.
+- [ ] Số lượt = 1: nhập "Nguyễn An" rồi cùng tên viết dạng khác (chèn khoảng trắng thừa, dán ký tự ẩn) → vẫn báo hết lượt.
+- [ ] **Khoá mã:** nhập sai mã 10 lần liên tiếp từ một máy → "Nhập sai mã quá nhiều lần…" (kể cả khi lần 11 nhập đúng); máy/IP khác (ví dụ 4G) vẫn vào được bằng mã đúng.
+- [ ] Form bài (chọn "Hiện điểm và đáp án", bài không yêu cầu đăng nhập) hiện cảnh báo "Ai có link đều xem được đáp án ngay sau khi nộp".
 - [ ] Hết giờ → tự nộp (job BE chạy mỗi 60 giây nộp các bài quá hạn).
 - [ ] Kết quả hiển thị theo cài đặt "Sau khi nộp, học viên thấy": Ẩn điểm / Chỉ điểm / Điểm + đáp án / Điểm ngay, đáp án sau khi đóng đề.
 - [ ] "Làm bài khác / làm lại" → về màn nhập mã; vượt số lượt cho phép → báo lỗi.
@@ -171,7 +177,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 ### 4.1. Đăng ký giáo viên — `/register`
 - [ ] Chọn "Tôi là giáo viên / gia sư" → Họ tên, Email, Mật khẩu (≥ 8 ký tự, thanh độ mạnh), Nhập lại → tạo → vào `/app`.
 - [ ] Email trùng → lỗi; mật khẩu < 8 / nhập lại không khớp → lỗi form.
-- [ ] GV mới có gói Free (xem `/app/settings` mục Gói, `/app/billing`).
+- [ ] GV mới có gói Free (xem `/app/settings/account`, `/app/billing`).
 
 ### 4.2. Đăng ký học viên — `/register`
 - [ ] Chọn "Tôi là học viên / phụ huynh" → **Tên học viên** (hint nhắc phụ huynh nhập tên con), Cách đăng nhập: **Tên đăng nhập** (4–30 ký tự `a-z 0-9 . _`, tự chuyển chữ thường) hoặc **Email** → tạo → vào `/learn/join`.
@@ -408,6 +414,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] **Quét tài liệu**: "Chụp / chọn ảnh" (mobile mở camera), bỏ trang, "Nhận dạng chữ" (Tesseract trên trình duyệt, thanh tiến độ; lần đầu cần mạng), sửa chữ nhận dạng, tên → "Lưu thành PDF" → tài liệu có badge "Có nội dung chữ"; tìm được theo chữ đã nhận dạng.
 - [ ] Bấm tài liệu → modal: tab **Thông tin** (tên, thư mục, môn, mô tả, chọn tag / "Tag mới" → "Thêm", "Gợi ý tag" theo từ khoá, chữ trong tài liệu, "Xoá tài liệu", "Lưu thay đổi"); tab **Chia sẻ** (chọn cả lớp và/hoặc từng HV có tài khoản → "Lưu chia sẻ" → HV nhận thông báo); "Mở / tải tệp" (PDF/ảnh mở tab mới).
 - [ ] Badge lượt xem/tải tăng sau khi HV mở tài liệu (mục 13.7).
+- [ ] **Bảo mật tệp:** tải lên tệp `.svg` (hoặc `.html`) → ở `/learn/materials` bấm mở thì **tải về**, không mở tab; PDF/PNG thật vẫn mở tab. `curl -I` (kèm token) tới `/api/v1/teacher/materials/{id}/file` và `/api/v1/student/materials/{id}/file`: có `X-Content-Type-Options: nosniff` và `Content-Security-Policy: … sandbox`; tệp HTML đặt đuôi `.png` trả `application/octet-stream` + `attachment`.
 
 ---
 
@@ -456,7 +463,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] "Báo cáo đã xuất" (giữ 24 giờ): trạng thái, "Tải" / "Hết hạn" / lỗi.
 
 ### 12.3. Gói & thanh toán — `/app/billing` (liên quan AD 14.5)
-- [ ] Thẻ gói hiện tại (hiệu lực đến, giá đang giữ). Gói trả phí quá `current_period_end`: thẻ hiện Free + dòng "Gói X đã hết hạn ngày …" và nút "Gia hạn" (cuộn tới danh sách gói); `/app/settings` có dòng tương tự.
+- [ ] Thẻ gói hiện tại (hiệu lực đến, giá đang giữ). Gói trả phí quá `current_period_end`: thẻ hiện Free + dòng "Gói X đã hết hạn ngày …" và nút "Gia hạn" (cuộn tới danh sách gói); `/app/settings/account` có dòng tương tự.
 - [ ] Các gói: giới hạn, tính năng, badge "Đang dùng"; "Chọn gói tháng"/"Chọn gói năm" hoặc "Gia hạn 1 tháng/1 năm" → tạo yêu cầu → thẻ "Yêu cầu đang chờ thanh toán": QR VietQR, ngân hàng, STK, chủ TK, số tiền, nội dung CK (`ES…`), kỳ sử dụng; "Huỷ yêu cầu".
 - [ ] Đang có yêu cầu chờ → nút mua khác bị khoá. Thầy Đức: đã có yêu cầu Basic đang chờ.
 - [ ] "Lịch sử thanh toán": trạng thái Chờ xác nhận / Đã xác nhận / Không thành công (+ ghi chú AD).
@@ -474,17 +481,19 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Thẻ lead: nút gọi `tel:` / `mailto:`, đổi trạng thái (Mới / Đã liên hệ / Đã ghi danh / Không học).
 - [ ] "Thêm thành học viên" → tên HV, ghi danh vào lớp → tạo HV không tài khoản (PH = người liên hệ), lead → "Đã ghi danh", badge "Đã thành học viên"; HV xuất hiện ở `/app/students`.
 
-### 12.5. Cài đặt — `/app/settings`
-- [ ] 4 ô tóm tắt (bấm cuộn tới #ho-so, #vietqr, #nhac-phi, #goi).
-- [ ] **Hồ sơ & trang giới thiệu**: họ tên*, email (khoá), SĐT, đường dẫn (slug — trùng → lỗi), danh xưng, số năm KN, slogan, giới thiệu ngắn/chi tiết, Facebook/YouTube/Website (phải `http(s)://`), màu chủ đạo, "Công khai trang giới thiệu" → "Lưu hồ sơ"; "Xem trang" → `/t/:slug` phản ánh thay đổi.
-- [ ] **Ảnh đại diện & ảnh bìa**: tải lên (JPG/PNG/WebP ≤ 5 MB; sai loại/quá lớn → lỗi), đổi, xoá.
-- [ ] **Bằng cấp & kinh nghiệm**: thêm/sửa/xoá (tên*, nơi, từ năm, đến năm, mô tả) → hiện trên trang công khai.
-- [ ] **Tài khoản nhận học phí (VietQR)**: thêm (ngân hàng, STK, chủ TK, mặc định), "Đặt làm mặc định", xoá → phiếu học phí dùng TK mặc định.
-- [ ] **Thanh toán online PayOS** (mục 18): chưa kết nối → giải thích + form Client ID / API Key / Checksum Key → "Kết nối"; đã kết nối → khoá dạng `••••1234`, URL webhook + "Sao chép", badge "chờ xác minh webhook" / "Đang hoạt động", lỗi gần nhất + "Xác minh lại", "Nhập khoá mới", "Ngắt kết nối" (confirm); danh sách "Thanh toán cần kiểm tra".
-- [ ] **Nhắc học phí tự động**: bật/tắt, nhắc trước hạn, nhắc quá hạn sau, lặp lại mỗi, số lần tối đa → "Lưu"; dòng ghi chú theo gói (có/không email).
-- [ ] **Gói đang dùng**: giá, hạn, thanh sử dụng (HV, lớp, phiếu thu/tháng, mẫu báo cáo); "Nâng cấp / gia hạn gói" → `/app/billing`.
-- [ ] **Đồng bộ lịch (iCal)**: "Bật đồng bộ lịch" → link `…/api/v1/public/calendar/<token>.ics` hiện 1 lần, sao chép; thêm vào Google Calendar ("Từ URL") thấy buổi dạy; "Tạo liên kết mới" (link cũ ngừng), "Tắt đồng bộ". Có nút "Thêm vào Lịch iPhone" (`webcal://`; chỉ thử được ở môi trường deploy HTTPS) và hướng dẫn Google Calendar trên máy tính.
-- [ ] **Xoá tài khoản & dữ liệu cá nhân**: "Yêu cầu xoá tài khoản" → lý do → "Gửi yêu cầu" → trạng thái "Đã gửi, chờ xử lý"; "Rút yêu cầu" (khi chưa xử lý). Xem mục 15.8.
+### 12.5. Cài đặt — `/app/settings/*`
+- [ ] `/app/settings` tự chuyển sang `/app/settings/profile`; thanh tab (Hồ sơ & trang giới thiệu · Thu học phí · Đồng bộ lịch · Gói & tài khoản) đổi trang con, tab active đúng khi tải lại URL; mobile: thanh tab cuộn ngang trong chính nó, trang không tràn ngang.
+- [ ] **Tab Hồ sơ (`/profile`)**:
+  - **Hồ sơ & trang giới thiệu**: họ tên*, email (khoá), SĐT, đường dẫn (slug — trùng → lỗi), danh xưng, số năm KN, slogan, giới thiệu ngắn/chi tiết, Facebook/YouTube/Website (phải `http(s)://`), màu chủ đạo, "Công khai trang giới thiệu" → "Lưu hồ sơ"; "Xem trang" → `/t/:slug` phản ánh thay đổi.
+  - **Ảnh đại diện & ảnh bìa**: tải lên (JPG/PNG/WebP ≤ 5 MB; sai loại/quá lớn → lỗi), đổi, xoá.
+  - **Bằng cấp & kinh nghiệm**: thêm/sửa/xoá (tên*, nơi, từ năm, đến năm, mô tả) → hiện trên trang công khai.
+- [ ] **Tab Thu học phí (`/payments`)** — **Tài khoản nhận học phí (VietQR)**: thêm (ngân hàng, STK, chủ TK, mặc định), "Đặt làm mặc định", xoá → phiếu học phí dùng TK mặc định.
+  - **Thanh toán online PayOS** (mục 18): chưa kết nối → giải thích + form Client ID / API Key / Checksum Key → "Kết nối"; đã kết nối → khoá dạng `••••1234`, URL webhook + "Sao chép", badge "chờ xác minh webhook" / "Đang hoạt động", lỗi gần nhất + "Xác minh lại", "Nhập khoá mới", "Ngắt kết nối" (confirm); danh sách "Thanh toán cần kiểm tra".
+  - **Nhắc học phí tự động**: bật/tắt, nhắc trước hạn, nhắc quá hạn sau, lặp lại mỗi, số lần tối đa → "Lưu"; dòng ghi chú theo gói (có/không email).
+- [ ] **Tab Gói & tài khoản (`/account`)** — **Gói đang dùng**: giá, hạn, thanh sử dụng (HV, lớp, phiếu thu/tháng, mẫu báo cáo); "Nâng cấp / gia hạn gói" → `/app/billing`.
+- [ ] **Tab Đồng bộ lịch (`/calendar`)** — **Đồng bộ lịch (iCal)**: "Bật đồng bộ lịch" → link `…/api/v1/public/calendar/<token>.ics` hiện 1 lần, sao chép; thêm vào Google Calendar ("Từ URL") thấy buổi dạy; "Tạo liên kết mới" (link cũ ngừng), "Tắt đồng bộ". Có nút "Thêm vào Lịch iPhone" (`webcal://`; chỉ thử được ở môi trường deploy HTTPS) và hướng dẫn Google Calendar trên máy tính.
+- [ ] **Tab Gói & tài khoản** — **Mật khẩu**: "Đổi mật khẩu" → `/change-password`.
+- [ ] **Tab Gói & tài khoản** — **Xoá tài khoản & dữ liệu cá nhân**: "Yêu cầu xoá tài khoản" → lý do → "Gửi yêu cầu" → trạng thái "Đã gửi, chờ xử lý"; "Rút yêu cầu" (khi chưa xử lý). Xem mục 15.8.
 
 ### 12.6. Nhật ký thay đổi — `/app/history`
 - [ ] Tab Tất cả / Điểm danh / Điểm / Học phí / Học viên / Gói; lọc lớp; phân trang Trước/Sau.
@@ -612,7 +621,7 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 
 ### 14.7. Yêu cầu xoá dữ liệu (NĐ 13) — tab trong `/admin/cleanup`
 - [ ] Danh sách yêu cầu (tài khoản, vai trò, gửi lúc, **Hạn xử lý** = gửi + 20 ngày kèm "còn N ngày"/"quá N ngày", badge đỏ ≤ 3 ngày, vàng ≤ 7 ngày; lý do, trạng thái); "Hiện cả yêu cầu đã xử lý".
-- [ ] Người dùng gửi yêu cầu (4.x / `/app/settings`, `/learn/profile`) → admin nhận thông báo + email "Có yêu cầu xoá dữ liệu mới" (không kèm lý do), người gửi nhận thông báo "Đã nhận yêu cầu xoá dữ liệu" + thẻ hiện "Hạn phản hồi".
+- [ ] Người dùng gửi yêu cầu (4.x / `/app/settings/account`, `/learn/profile`) → admin nhận thông báo + email "Có yêu cầu xoá dữ liệu mới" (không kèm lý do), người gửi nhận thông báo "Đã nhận yêu cầu xoá dữ liệu" + thẻ hiện "Hạn phản hồi".
 - [ ] Hộp xác nhận (`ConfirmDialog`) thay `window.confirm` ở "Duyệt xoá" (14.6) và modal người dùng (Buộc đổi / Gỡ Google / Khoá / Mở khoá).
 - [ ] "Bắt đầu xử lý" → Đang xử lý; "Từ chối" (lý do bắt buộc → gửi thông báo + email); "Xoá tài khoản" (lời nhắn tuỳ chọn) → xoá mềm, khôi phục được ở tab Không hoạt động trong 30 ngày.
 
@@ -651,7 +660,7 @@ Mỗi luồng cần 2 trình duyệt/cửa sổ ẩn danh (1 GV/AD + 1 HV) để
 - [ ] **15.14 Mua gói**: GV `/app/billing` tạo yêu cầu → AD `/admin/payments` xác nhận → GV gói mới + thông báo; AD từ chối → GV thấy "Không thành công" + lý do.
 - [ ] **15.20 Mua dung lượng**: AD tạo add-on ở `/admin/plans` → GV Free (thầy Đức, huỷ yêu cầu Basic trước) mua "Theo tháng" → AD xác nhận → GV giới hạn dung lượng = gói + add-on, tải thêm tài liệu được; GV gói trả phí (cô Hà) mua → giá theo ngày còn lại, add-on hết hạn cùng gói; gia hạn gói kèm add-on → add-on kéo dài theo kỳ mới.
 - [ ] **15.21 Vượt giới hạn sau hết hạn**: AD hạ giới hạn gói Free (vd. `MAX_OPEN_CLASSES` dưới số lớp của thầy Đức) hoặc để gói trả phí/add-on hết hạn → GV thấy banner vượt giới hạn; lớp/HV/tài liệu vẫn nguyên, vẫn điểm danh, thu học phí, HV vẫn tải tài liệu; tạo lớp/HV mới, tải tệp → báo lỗi; giảm bớt (kết thúc lớp, xoá tệp) → banner ẩn. Khôi phục giới hạn sau khi thử.
-- [ ] **15.15 Đổi giá gói**: AD lên lịch giá mới → GV đang dùng gói nhận thông báo; GV đang trong kỳ đã trả vẫn giữ giá cũ (xem `/app/billing`, `/app/settings`).
+- [ ] **15.15 Đổi giá gói**: AD lên lịch giá mới → GV đang dùng gói nhận thông báo; GV đang trong kỳ đã trả vẫn giữ giá cũ (xem `/app/billing`, `/app/settings/account`).
 - [ ] **15.16 Góp ý**: GV/HV gửi góp ý kèm ảnh → AD xem, trả lời, đổi trạng thái → người gửi nhận thông báo + thấy trả lời.
 - [ ] **15.17 Xoá tài khoản theo NĐ 13**: HV/GV gửi yêu cầu → AD tab "Yêu cầu xoá dữ liệu" → Xoá tài khoản → người dùng không đăng nhập được → AD khôi phục trong 30 ngày.
 - [ ] **15.18 Mật khẩu tạm**: GV đặt lại mật khẩu HV username → HV đăng nhập → buộc đổi → vào `/learn`.
@@ -689,7 +698,7 @@ Mỗi luồng cần 2 trình duyệt/cửa sổ ẩn danh (1 GV/AD + 1 HV) để
 
 ## 18. Thanh toán PayOS (cần tài khoản PayOS thật hoặc sandbox)
 Chuẩn bị: PayOS phải gọi được webhook → chạy ngrok trỏ cổng 5173 (Vite proxy `/api`), đặt `APP_URL` = `PAYOS_WEBHOOK_BASE_URL` = URL ngrok rồi chạy lại BE. Gói qua PayOS cần thêm `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` (tài khoản hệ thống).
-- [ ] GV `/app/settings` → "Thanh toán online PayOS" → nhập 3 khoá → "Kết nối" → badge "Đang hoạt động". Khoá sai → badge "chờ xác minh" + lỗi; "Xác minh lại".
+- [ ] GV `/app/settings/payments` → "Thanh toán online PayOS" → nhập 3 khoá → "Kết nối" → badge "Đang hoạt động". Khoá sai → badge "chờ xác minh" + lỗi; "Xác minh lại".
 - [ ] HV `/learn/tuition`: phiếu còn nợ có nút "Thanh toán qua PayOS" (thẻ phiếu + modal) → trang PayOS → trả → về `/payment/result` → "Thanh toán thành công" → "Về trang học phí": phiếu Đã đóng (hoặc Đóng một phần), có phiếu thu; GV nhận thông báo "Đã nhận … qua PayOS".
 - [ ] Huỷ ở trang PayOS → `/payment/result?…cancel=true` → "Bạn đã huỷ thanh toán"; phiếu không đổi.
 - [ ] Thêm `&status=PAID` vào URL kết quả của link chưa trả → vẫn "Đang chờ" (không tin query).

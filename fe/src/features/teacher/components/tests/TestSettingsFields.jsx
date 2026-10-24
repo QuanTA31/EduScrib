@@ -9,6 +9,7 @@ export default function TestSettingsFields({ register, watch, errors, classIds, 
   const classes = useClasses()
   const noCloseTime = watch('resultVisibility') === 'AFTER_CLOSE' && !watch('closesAt')
   const answersLeak = watch('resultVisibility') === 'SCORE_AND_ANSWERS' && Number(watch('maxAttemptsPerTaker')) > 1
+  const linkAnswersVisible = watch('resultVisibility') === 'SCORE_AND_ANSWERS' && !watch('requiresLogin')
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Field label="Tên bài thi" required className="sm:col-span-2" error={errors?.title && 'Nhập tên bài thi'}>
@@ -42,11 +43,14 @@ export default function TestSettingsFields({ register, watch, errors, classIds, 
       <Field
         label="Sau khi nộp, học viên thấy"
         hint={
-          answersLeak ? (
+          answersLeak || linkAnswersVisible ? (
             <span className="flex items-start gap-1.5 rounded-xl bg-warning/10 p-2 text-ink">
               <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={2} aria-hidden="true" />
-              Học viên xem được đáp án ngay sau lượt đầu rồi làm lại. Với bài nhiều lượt, nên chọn &quot;Hiện điểm ngay, đáp án sau khi đóng
-              đề&quot;.
+              <span>
+                {answersLeak &&
+                  'Học viên xem được đáp án ngay sau lượt đầu rồi làm lại. Với bài nhiều lượt, nên chọn "Hiện điểm ngay, đáp án sau khi đóng đề". '}
+                {linkAnswersVisible && 'Ai có link đều xem được đáp án ngay sau khi nộp.'}
+              </span>
             </span>
           ) : noCloseTime ? (
             'Chưa đặt giờ đóng: đáp án chỉ hiện khi bạn bấm "Đóng bài".'

@@ -42,6 +42,7 @@ import org.example.be.dto.grading.GradingDtos.ComponentRequest;
 import org.example.be.dto.grading.GradingDtos.ComponentResponse;
 import org.example.be.service.grading.GradebookService;
 import org.example.be.support.IntegrationTest;
+import org.example.be.util.SlidingWindowLimiter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -99,6 +100,14 @@ class AssessmentTest extends IntegrationTest {
     private JdbcClient jdbc;
     @Autowired
     private EntityManager entityManager;
+    @Autowired
+    private SlidingWindowLimiter limiter;
+
+    /** Clears the in-memory passcode counters so every case starts with a fresh limit. */
+    @org.junit.jupiter.api.BeforeEach
+    void clearPasscodeLimiter() {
+        limiter.clear();
+    }
 
     /** Anonymous link taker is graded on submit (exact choice only), then the score goes to the gradebook. */
     @org.junit.jupiter.api.Test
@@ -938,6 +947,253 @@ class AssessmentTest extends IntegrationTest {
         assertThat(q.choices().stream().filter(c -> c.content().equals("Hà Nội")).findFirst().orElseThrow().count()).isEqualTo(2);
         assertThat(q.choices().stream().filter(c -> c.content().equals("Huế")).findFirst().orElseThrow().count()).isEqualTo(1);
         assertThat(q.choices().stream().filter(c -> c.content().equals("Đà Nẵng")).findFirst().orElseThrow().count()).isZero();
+    }
+
+    /** Saving an answer after the teacher closed the test by hand is refused with 409. */
+    @org.junit.jupiter.api.Test
+    void saveAnswerRejectedAfterManualClose() {
+        Long teacher = createTeacher("GV đóng tay");
+        LinkedTest t = linkedTest(teacher, null, "Đóng tay", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse session = start(t, "Nguyễn An");
+        testService.setStatus(teacher, t.id(), Test.Status.CLOSED);
+
+        assertThatThrownBy(() -> takingService.saveAnswer(session.attemptToken(),
+                new SaveAnswerRequest(session.questions().getFirst().testQuestionId(), choiceId(session.questions().getFirst(), "2"))))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    /** Saving an answer after the test was deleted is refused (409 or 404); the unfinished attempt was graded on delete. */
+    @org.junit.jupiter.api.Test
+    void saveAnswerRejectedAfterTestDeleted() {
+        Long teacher = createTeacher("GV xoá bài");
+        LinkedTest t = linkedTest(teacher, null, "Xoá bài", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse session = start(t, "Nguyễn An");
+        testService.deleteTest(teacher, t.id());
+
+        assertThatThrownBy(() -> takingService.saveAnswer(session.attemptToken(),
+                new SaveAnswerRequest(session.questions().getFirst().testQuestionId(), choiceId(session.questions().getFirst(), "2"))))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isIn(HttpStatus.CONFLICT, HttpStatus.NOT_FOUND));
+        assertThat(takingService.result(session.attemptToken()).status()).isEqualTo(TestAttempt.Status.GRADED);
+    }
+
+    /** Autosave works 10 s past closesAt (inside the 30 s grace) and is refused 31 s past closesAt with "đã đóng". */
+    @org.junit.jupiter.api.Test
+    void saveAnswerRejectedAfterClosesAtPlusGrace() {
+        Long teacher = createTeacher("GV hết giờ đóng");
+        LinkedTest t = linkedTest(teacher, null, "Hết giờ đóng", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse session = start(t, "Nguyễn An");
+        TakeQuestion q = session.questions().getFirst();
+        exec("update learning.tests set closes_at = now() - interval '10 seconds' where id = ?", t.id());
+        answer(session, q, "2");
+
+        exec("update learning.tests set closes_at = now() - interval '31 seconds' where id = ?", t.id());
+        assertThatThrownBy(() -> takingService.saveAnswer(session.attemptToken(),
+                new SaveAnswerRequest(q.testQuestionId(), choiceId(q, "3"))))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getMessage()).contains("đã đóng");
+                });
+    }
+
+    /** Closing the test grades every unfinished attempt (SUBMITTED state becomes GRADED) and keeps the saved answers. */
+    @org.junit.jupiter.api.Test
+    void closingTestSubmitsInProgressAttempts() {
+        Long teacher = createTeacher("GV nộp khi đóng");
+        LinkedTest t = linkedTest(teacher, null, "Nộp khi đóng", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse a = start(t, "Nguyễn An");
+        AttemptSessionResponse b = start(t, "Trần Bình");
+        answer(a, a.questions().getFirst(), "2");
+
+        testService.setStatus(teacher, t.id(), Test.Status.CLOSED);
+
+        AttemptResultResponse resultA = takingService.result(a.attemptToken());
+        assertThat(resultA.status()).isEqualTo(TestAttempt.Status.GRADED);
+        assertThat(resultA.correctCount()).isEqualTo(1);
+        assertThat(takingService.result(b.attemptToken()).status()).isEqualTo(TestAttempt.Status.GRADED);
+    }
+
+    /** After-close answers stay hidden while another attempt of the test is still in progress, even past closesAt. */
+    @org.junit.jupiter.api.Test
+    void afterCloseAnswersHiddenWhileAttemptInProgress() {
+        Long teacher = createTeacher("GV đáp án sau đóng");
+        QuestionResponse q = question(teacher, null, "1 + 1 = ?", "2", "3");
+        TestDetailResponse test = testService.saveTest(teacher, null, testRequest("Sau khi đóng", null, false,
+                Test.ResultVisibility.AFTER_CLOSE, List.of(new TestQuestionItem(q.id(), null)), true));
+        CreatedShareLinkResponse link = testService.createShareLink(teacher, test.summary().id(), new CreateShareLinkRequest("ABC123"));
+        LinkedTest t = new LinkedTest(test.summary().id(), link.url().substring(link.url().lastIndexOf('/') + 1));
+
+        AttemptSessionResponse a = start(t, "Nguyễn An");
+        answer(a, a.questions().getFirst(), "2");
+        takingService.submit(a.attemptToken());
+        AttemptSessionResponse b = start(t, "Trần Bình");
+        exec("update learning.tests set closes_at = now() - interval '1 minute' where id = ?", t.id());
+
+        assertThat(takingService.result(a.attemptToken()).questions()).isEmpty();
+        takingService.submit(b.attemptToken());
+        assertThat(takingService.result(a.attemptToken()).questions()).hasSize(1);
+    }
+
+    /** A name in NFD form counts toward the same single-attempt limit as the NFC name. */
+    @org.junit.jupiter.api.Test
+    void nfdNameCountsTowardSameLimit() {
+        Long teacher = createTeacher("GV NFD giới hạn");
+        LinkedTest t = linkedTest(teacher, null, "NFD giới hạn", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(t, "Nguyễn An", "2");
+        String nfd = java.text.Normalizer.normalize("Nguyễn An", java.text.Normalizer.Form.NFD);
+
+        assertThatThrownBy(() -> start(t, nfd))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
+    }
+
+    /** A name with zero-width characters inside counts toward the same limit as the plain name. */
+    @org.junit.jupiter.api.Test
+    void zeroWidthNameCountsTowardSameLimit() {
+        Long teacher = createTeacher("GV zero-width");
+        LinkedTest t = linkedTest(teacher, null, "Zero width", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(t, "Trần Bình", "2");
+
+        assertThatThrownBy(() -> start(t, "Trần​ Bình"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
+    }
+
+    /** A link attempt auto-matched to a student of the class uses the student's limit when that student logs in. */
+    @org.junit.jupiter.api.Test
+    void autoMatchedLinkAttemptsCountTowardStudentLimit() {
+        Long teacher = createTeacher("GV ghép giới hạn");
+        ClassDetailResponse classroom = createClass(teacher, "Toán 10", FeeModel.MONTHLY, 500_000, LocalDate.now());
+        Long[] account = createStudentAccount("Hoàng Nam");
+        enrollAccount(teacher, account[1], classroom.id());
+        LinkedTest t = linkedTest(teacher, classroom.id(), "Ghép giới hạn", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(t, "Hoàng Nam", "2");
+        assertThat(matchedStudentOf(onlyAttemptId(teacher, t.id()))).isEqualTo(account[1]);
+
+        assertThatThrownBy(() -> takingService.startForStudent(account[0], t.id()))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
+    }
+
+    /** Ten wrong codes from one IP lock only that client: another IP with the right code still gets in. */
+    @org.junit.jupiter.api.Test
+    void passcodeLockoutIsPerClient() {
+        Long teacher = createTeacher("GV khoá theo máy");
+        LinkedTest t = linkedTest(teacher, null, "Khoá máy", 15, null, 2, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        for (int i = 0; i < 10; i++) {
+            assertThatThrownBy(() -> takingService.startByLink(t.token(), new StartByLinkRequest("WRONG1", "Nguyễn An"), "1.1.1.1"))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        }
+        AttemptSessionResponse other = takingService.startByLink(t.token(), new StartByLinkRequest("ABC123", "Nguyễn An"), "2.2.2.2");
+        assertThat(other.resumed()).isFalse();
+    }
+
+    /** A locked client gets 429 even with the right code, checked through the public endpoint (remote address). */
+    @org.junit.jupiter.api.Test
+    void passcodeLockedClientGets429EvenWithRightCode() throws Exception {
+        Long teacher = createTeacher("GV 429");
+        LinkedTest t = linkedTest(teacher, null, "429", 15, null, 2, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        for (int i = 0; i < 10; i++) {
+            assertThatThrownBy(() -> takingService.startByLink(t.token(), new StartByLinkRequest("WRONG1", "Nguyễn An"), "1.1.1.1"))
+                    .isInstanceOf(ApiException.class);
+        }
+        mockMvc.perform(post("/api/v1/public/tests/{token}/start", t.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passcode\":\"ABC123\",\"takerName\":\"Nguyễn An\"}")
+                        .with(r -> {
+                            r.setRemoteAddr("1.1.1.1");
+                            return r;
+                        }))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    /** Returning by link with the name typed in another case, extra spaces and a zero-width char still resumes the attempt. */
+    @org.junit.jupiter.api.Test
+    void existingResumeByNameStillWorks() {
+        Long teacher = createTeacher("GV hồi quy tiếp tục");
+        LinkedTest t = linkedTest(teacher, null, "Hồi quy", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        AttemptSessionResponse first = start(t, "Nguyễn An");
+        Long attemptId = onlyAttemptId(teacher, t.id());
+
+        AttemptSessionResponse again = start(t, "  Nguyễn​   AN ");
+        assertThat(again.resumed()).isTrue();
+        assertThat(onlyAttemptId(teacher, t.id())).isEqualTo(attemptId);
+        assertThat(again.attemptToken()).isNotEqualTo(first.attemptToken());
+    }
+
+    /** A legacy row stored with zero-width chars, NFD and double spaces still counts toward the name's limit. */
+    @org.junit.jupiter.api.Test
+    void legacyUnnormalizedNameStillCounted() {
+        Long teacher = createTeacher("GV dữ liệu cũ");
+        LinkedTest t = linkedTest(teacher, null, "Dữ liệu cũ", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(t, "Trần Bình", "2");
+        String legacy = java.text.Normalizer.normalize("Trần​  Bình", java.text.Normalizer.Form.NFD);
+        exec("update learning.test_attempts set taker_name = ? where id = ?", legacy, onlyAttemptId(teacher, t.id()));
+
+        assertThatThrownBy(() -> start(t, "Trần Bình"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
+    }
+
+    /** A name made only of invisible characters is empty after cleaning and is refused with 400. */
+    @org.junit.jupiter.api.Test
+    void invisibleOnlyNameRejected() {
+        Long teacher = createTeacher("GV tên tàng hình");
+        LinkedTest t = linkedTest(teacher, null, "Tàng hình", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+
+        assertThatThrownBy(() -> takingService.startByLink(t.token(), new StartByLinkRequest("ABC123", "​​")))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getMessage()).contains("họ tên");
+                });
+    }
+
+    /**
+     * Thirty parallel reservations on one (link, IP) key grant exactly 10 slots; afterwards the service refuses the same IP
+     * with 429 (even with the right code) while another IP with the right code still gets in. Parallel HTTP requests
+     * cannot be used here: the test transaction is not visible to other threads, so the burst runs on the limiter itself.
+     */
+    @org.junit.jupiter.api.Test
+    void passcodeBurstFromOneIpIsCappedAtLimit() throws Exception {
+        Long teacher = createTeacher("GV burst");
+        LinkedTest t = linkedTest(teacher, null, "Burst", 15, null, 2, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        entityManager.flush();
+        Long linkId = jdbc.sql("select id from learning.test_share_links where test_id = ?").param(t.id()).query(Long.class).single();
+        String clientKey = "pass:" + linkId + ":9.9.9.9";
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(30);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Boolean>> results = new java.util.ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            results.add(pool.submit(() -> {
+                go.await();
+                return limiter.tryAcquire(clientKey, 10, java.time.Duration.ofMinutes(15));
+            }));
+        }
+        go.countDown();
+        long granted = 0;
+        for (java.util.concurrent.Future<Boolean> f : results) {
+            if (f.get(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                granted++;
+            }
+        }
+        pool.shutdown();
+        assertThat(granted).isEqualTo(10);
+
+        limiter.clear();
+        for (int i = 0; i < 10; i++) {
+            assertThatThrownBy(() -> takingService.startByLink(t.token(), new StartByLinkRequest("WRONG1", "Nguyễn An"), "9.9.9.9"))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        }
+        assertThatThrownBy(() -> takingService.startByLink(t.token(), new StartByLinkRequest("ABC123", "Nguyễn An"), "9.9.9.9"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS));
+        AttemptSessionResponse other = takingService.startByLink(t.token(), new StartByLinkRequest("ABC123", "Nguyễn An"), "8.8.8.8");
+        assertThat(other.resumed()).isFalse();
+    }
+
+    /** A name whose words are separated by a no-break space counts toward the same single-attempt limit. */
+    @org.junit.jupiter.api.Test
+    void nbspNameCountsTowardSameLimit() {
+        Long teacher = createTeacher("GV NBSP");
+        LinkedTest t = linkedTest(teacher, null, "NBSP", 15, null, 1, question(teacher, null, "1 + 1 = ?", "2", "3"));
+        submitAnswer(t, "Nguyễn An", "2");
+
+        assertThatThrownBy(() -> start(t, "Nguyễn An"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("hết 1 lượt"));
     }
 
     /** Test link handle: test id and the raw link token taken from the share URL. */

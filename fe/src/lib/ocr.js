@@ -28,7 +28,10 @@ export function loadImage(file, maxSide = OCR_MAX_SIDE) {
 /** Creates a Vietnamese + English Tesseract worker; onProgress receives 0..1 while a page is being recognised. */
 export async function createOcrWorker(onProgress) {
   const { createWorker } = await import('tesseract.js')
+  // worker + WASM core are self-hosted (copied to public/ocr by scripts/copy-ocr-assets.mjs); language data uses the default CDN
   return createWorker('vie+eng', 1, {
+    workerPath: '/ocr/worker.min.js',
+    corePath: '/ocr',
     logger: (m) => m.status === 'recognizing text' && onProgress?.(m.progress),
   })
 }

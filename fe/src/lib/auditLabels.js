@@ -36,6 +36,10 @@ export const AUDIT_ACTION = {
   PAYOS_PAYMENT_RECORDED: 'Tự ghi nhận thanh toán PayOS',
   PAYOS_PAYMENT_NEEDS_REVIEW: 'Thanh toán PayOS cần kiểm tra',
   PAYOS_WEBHOOK_CONFIRMED: 'Xác minh webhook PayOS',
+  SYSTEM_PAYOS_CONNECTED: 'Kết nối PayOS hệ thống',
+  SYSTEM_PAYOS_DISCONNECTED: 'Ngắt PayOS hệ thống',
+  BILLING_ACCOUNT_UPDATED: 'Đổi tài khoản nhận tiền gói',
+  BILLING_ACCOUNT_RESET: 'Xoá tài khoản nhận tiền gói (dùng cấu hình môi trường)',
   PLAN_PRICE_SCHEDULED: 'Đặt giá gói mới',
   PLAN_LIMITS_CHANGED: 'Đổi giới hạn gói',
   PLAN_FEATURES_CHANGED: 'Đổi tính năng gói',
@@ -89,6 +93,17 @@ const FIELD = {
   warned: 'Đã gửi cảnh báo',
   duplicateOf: 'Gộp vào góp ý #',
   noteChanged: 'Đổi ghi chú',
+  clientIdLast4: 'Client ID (4 số cuối)',
+  accountNumberLast4: 'Số tài khoản (4 số cuối)',
+  bankBin: 'Mã BIN ngân hàng',
+  bankShortName: 'Ngân hàng',
+  cancelledLinks: 'Link thanh toán đã huỷ',
+  sameChannel: 'Cùng kênh thanh toán',
+  fallback: 'Chuyển sang dùng',
+  holderChanged: 'Đổi chủ tài khoản',
+  source: 'Nguồn cấu hình',
+  confirmed: 'Đã xác minh',
+  webhookUrl: 'URL webhook',
   MAX_ACTIVE_STUDENTS: 'Học viên tối đa',
   MAX_OPEN_CLASSES: 'Lớp mở tối đa',
   MAX_STORAGE_BYTES: 'Dung lượng',
@@ -99,6 +114,7 @@ const FIELD = {
 const HIDDEN = new Set(['caseId', 'gradeItemId', 'sourceStudentId'])
 const TYPE = { PERCENTAGE: 'Theo %', FIXED_AMOUNT: 'Số tiền cố định', FREE_SESSIONS: 'Miễn phí buổi' }
 const CYCLE = { MONTHLY: 'Tháng', YEARLY: 'Năm' }
+const CONFIG_SOURCE = { DATABASE: 'Cấu hình trong app', ENVIRONMENT: 'Biến môi trường', NONE: 'Chưa cấu hình' }
 
 /** Human-readable value of one stored field. */
 function formatValue(key, value) {
@@ -113,6 +129,7 @@ function formatValue(key, value) {
   if (typeof value === 'boolean') return value ? 'Có' : 'Không'
   if (key === 'status') return ATTENDANCE[value]?.label ?? INVOICE_STATUS[value]?.label ?? value
   if (key === 'type') return TYPE[value] ?? value
+  if ((key === 'source' || key === 'fallback') && CONFIG_SOURCE[value]) return CONFIG_SOURCE[value]
   if (/amount$/i.test(key) && typeof value === 'number') return money(value)
   if (key === 'score' && typeof value === 'number') return String(value).replace('.', ',')
   return String(value)

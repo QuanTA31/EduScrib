@@ -126,7 +126,10 @@ export default function TestRunner({ attemptToken, onFinished, onSessionLost }) 
         return
       } catch (e) {
         const status = e?.response?.status
-        if (status === 409) return onFinished()
+        if (status === 409) {
+          toast.info(errorMessage(e, 'Bài kiểm tra đã đóng'), { id: 'attempt-closed' })
+          return onFinished()
+        }
         if (status === 404) {
           if (onSessionLost) onSessionLost()
           else toast.error('Phiên làm bài không còn hợp lệ')

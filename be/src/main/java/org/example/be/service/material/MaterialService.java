@@ -32,6 +32,7 @@ import org.example.be.service.subscription.PlanQuotaService;
 import org.example.be.entity.user.Student;
 import org.example.be.repository.user.StudentRepository;
 import org.example.be.repository.user.TeacherStudentRepository;
+import org.example.be.util.FileTypes;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -187,7 +188,7 @@ public class MaterialService {
             requireFolder(teacherId, folderId);
         }
         planQuotaService.requireStorage(teacherId, content.length);
-        StoredFile file = storage.store(teacherId, StoredFile.Purpose.MATERIAL, fileName, contentType, content, null);
+        StoredFile file = storage.store(teacherId, StoredFile.Purpose.MATERIAL, fileName, FileTypes.storedType(content, contentType), content, null);
         Material material = new Material();
         material.setTeacherId(teacherId);
         material.setFolderId(folderId);

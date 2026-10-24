@@ -11,7 +11,7 @@ import { useStudentClasses, useStudentMaterials } from '../../features/student/a
 import PortalFilter from '../../features/student/components/PortalFilter.jsx'
 import NoClassState from '../../features/student/components/NoClassState.jsx'
 import { matchPortalFilter, usePortalClasses } from '../../features/student/portalFilter.js'
-import { downloadFile } from '../../lib/download.js'
+import { downloadFile, isPreviewable } from '../../lib/download.js'
 import { date, fileSize } from '../../lib/format.js'
 
 export default function StudentMaterialsPage() {
@@ -22,7 +22,7 @@ export default function StudentMaterialsPage() {
   const noClass = useStudentClasses().data?.length === 0
   const open = (m) =>
     downloadFile(`/student/materials/${m.id}/file`, {
-      open: m.contentType === 'application/pdf' || m.contentType?.startsWith('image/'),
+      open: isPreviewable(m.contentType),
       fallbackName: m.fileName,
     }).catch((e) => toast.error(e.message))
   return (

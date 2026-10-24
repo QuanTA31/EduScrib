@@ -121,6 +121,7 @@ public class TestService {
     private final EduscribProperties properties;
     private final JdbcClient jdbc;
     private final AttemptAutoMatcher attemptAutoMatcher;
+    private final TestTakingService testTakingService;
 
     // ----- tests -----
 
@@ -211,10 +212,11 @@ public class TestService {
         return test(teacherId, test.getId());
     }
 
-    /** Soft-deletes a test and revokes its share links. */
+    /** Soft-deletes a test: submits its in-progress attempts, then revokes its share links. */
     @Transactional
     public void deleteTest(Long teacherId, Long testId) {
         Test test = requireTest(teacherId, testId);
+        testTakingService.finalizeAllInProgress(test);
         test.setDeletedAt(Instant.now());
         shareLinkRepository.findByTestIdAndRevokedAtIsNull(testId).forEach(l -> l.setRevokedAt(Instant.now()));
     }
@@ -248,6 +250,9 @@ public class TestService {
         }
         boolean firstPublish = test.getTestStatus() == Test.Status.DRAFT && status == Test.Status.PUBLISHED;
         test.setTestStatus(status);
+        if (status == Test.Status.CLOSED) {
+            testTakingService.finalizeAllInProgress(test);
+        }
         if (firstPublish && !TestTakingService.assignedClasses(test).isEmpty()) {
             notifyClass(test);
         }

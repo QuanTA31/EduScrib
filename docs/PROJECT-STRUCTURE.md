@@ -151,7 +151,7 @@ fe/
 | `src/pages/landing/` | Landing page + `sections/` (Hero, ModuleGrid, ...) |
 | `src/pages/auth/` | Đăng nhập, đăng ký, quên/đặt lại/đổi mật khẩu, `/welcome` |
 | `src/pages/public/` | Bảng giá `/bang-gia`, trang giáo viên `/t/:slug`, làm bài bằng link, trả phiếu học phí `/pay/:token`, kết quả PayOS `/payment/result`, 404 |
-| `src/pages/teacher/` | Giáo viên: dashboard, `classes/`, `students/`, `schedule/`, `tuition/`, `tests/`, `materials/`, `reports/`, `question-bank/`, `LeadsPage`, `BillingPage`, `SettingsPage`, `AuditLogPage` (nhật ký) |
+| `src/pages/teacher/` | Giáo viên: dashboard, `classes/`, `students/`, `schedule/`, `tuition/`, `tests/`, `materials/`, `reports/`, `question-bank/`, `LeadsPage`, `BillingPage`, `settings/` (`SettingsLayout` + 4 trang con hồ sơ / thu học phí / đồng bộ lịch / gói & tài khoản), `AuditLogPage` (nhật ký) |
 | `src/pages/student/` | Cổng học viên `/learn`: tổng quan, lịch, điểm, học phí, tài liệu, bài kiểm tra, báo cáo, hồ sơ, tham gia lớp |
 | `src/pages/admin/` | Admin: tổng quan, người dùng, góp ý, gói & giá, thanh toán, dọn tài khoản, nhật ký thao tác, bảo mật 2FA |
 | `src/pages/shared/` | Trang dùng chung nhiều role (`FeedbackPage`) |

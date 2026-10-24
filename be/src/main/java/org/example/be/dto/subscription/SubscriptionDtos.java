@@ -46,6 +46,29 @@ public final class SubscriptionDtos {
     public record BillingAccountResponse(String bankShortName, String accountNumber, String accountHolderName) {
     }
 
+    /**
+     * EduScrib's receiving bank account for plan payments (VietQR) entered by the admin, plus the admin's password
+     * re-checked before saving. The holder name is normalised (trimmed, single spaces, upper case).
+     */
+    public record BillingAccountUpdateRequest(
+            @NotBlank(message = "Chọn ngân hàng") @Pattern(regexp = "\\d{6}",message = "Mã BIN ngân hàng gồm 6 chữ số") String bankBin,
+            @NotBlank(message = "Nhập tên ngân hàng") @Size(max = 50) String bankShortName,
+            @NotBlank(message = "Nhập số tài khoản")
+            @Pattern(regexp = "[0-9A-Za-z]{4,30}", message = "Số tài khoản chỉ gồm chữ và số (4–30 ký tự)") String accountNumber,
+            @NotBlank(message = "Nhập tên chủ tài khoản") @Size(max = 100) String accountHolderName,
+            @NotBlank(message = "Nhập mật khẩu để xác nhận") @Size(max = 200) String currentPassword) {
+    }
+
+    /**
+     * Receiving bank account in effect for the admin screen. source: DATABASE (entered in the app), ENVIRONMENT
+     * (eduscrib.billing.*) or NONE (bank fields null); updatedAt: null unless DATABASE; pendingTransferRequests: plan
+     * payment requests still PENDING (their VietQR follows the account in effect).
+     */
+    public record AdminBillingAccountResponse(String source, String bankBin, String bankShortName, String accountNumber,
+                                              String accountHolderName, Instant updatedAt, boolean environmentConfigured,
+                                              long pendingTransferRequests) {
+    }
+
     /** vietQrUrl only while PENDING and when the EduScrib receiving account is configured. */
     public record PaymentRequestResponse(Long id, Long teacherId, String teacherName, String teacherEmail, String planCode,
                                          String planName, String billingCycle, long amount, String transferReference,
