@@ -1,0 +1,22 @@
+User-agent: *
+Allow: /
+
+# Khu vực đăng nhập — không có nội dung công khai
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /change-password
+Disallow: /welcome
+
+# Cổng giáo viên / học viên / quản trị — yêu cầu đăng nhập
+Disallow: /app
+Disallow: /learn
+Disallow: /admin
+
+# URL chứa token dùng một lần — tuyệt đối không được index
+Disallow: /test/
+Disallow: /pay/
+Disallow: /payment/
+
+Sitemap: https://eduscrib.id.vn/sitemap.xml

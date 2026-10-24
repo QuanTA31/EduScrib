@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from 'react-router'
 import LandingPage from '../pages/landing/LandingPage.jsx'
 import AppShell from '../components/layout/AppShell.jsx'
 import { FullScreenLoader, GuestOnly, RequireLogin, RequireRole } from './guards.jsx'
+import { applySeoTags } from '../lib/seo.js'
 
 /** Route whose page component is code-split and loaded on first navigation. */
 const page = (load) => ({ lazy: () => load().then((module) => ({ Component: module.default })) })
@@ -116,3 +117,7 @@ export const router = createBrowserRouter([
     ],
   },
 ])
+
+// Crawlers read the head after the SPA renders, so canonical/robots follow the route
+applySeoTags(window.location.pathname)
+router.subscribe((state) => applySeoTags(state.location.pathname))
