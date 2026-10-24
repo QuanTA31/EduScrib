@@ -170,6 +170,7 @@ DBeaver tự mở tunnel (không cần cửa sổ PowerShell): tab SSH → Use S
 | `be` không khởi động, log Flyway "Validate failed" / "Detected applied migration not resolved locally" | DB còn lịch sử migration cũ (trước baseline 2026-10-13) → làm mục 8 "Reset DB khi đổi baseline" |
 | `docker compose run/pull ... be` trên VM báo `error from registry: unauthorized` | VM chỉ đăng nhập GHCR trong lúc workflow deploy chạy (xong là logout) → không kéo image bằng tay; việc cần image thì dùng image đã có sẵn (vd. `postgres:16-alpine`) hoặc chạy qua workflow |
 | Repo GitHub đã đổi tên | Remote hiện là `https://github.com/QuanTA31/EduScrib.git`; tên image GHCR lấy từ chủ repo (`ghcr.io/quanta31/...`) nên không đổi |
+| Deploy xong nhưng `/robots.txt` vẫn trả `index.html` (`content-type: text/html`), trong khi `/sitemap.xml` đã đúng | Cloudflare cache theo đuôi file: `.txt` nằm trong danh sách cache mặc định, `.xml` thì không. Bản cũ (SPA fallback) bị giữ lại `max-age=14400`. Kiểm tra bằng `curl -sI https://eduscrib.id.vn/robots.txt \| grep -i cf-cache-status` (thấy `HIT` kèm `Age`) và `curl -s "https://eduscrib.id.vn/robots.txt?cb=1"` (có query thì không dính cache, ra bản đúng). Xử lý: Cloudflare → Caching → Configuration → Purge Cache → **Custom Purge** → URL → `https://eduscrib.id.vn/robots.txt`. Gặp lại mỗi khi đổi nội dung một file tĩnh có đuôi nằm trong danh sách cache của Cloudflare |
 
 ## 11. Vận hành
 
