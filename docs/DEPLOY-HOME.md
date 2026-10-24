@@ -105,11 +105,11 @@ docker compose --env-file $env_file -f $compose stop web be
 #    default-schema: public), nếu không bản dump sẽ lỗi "relation already exists".
 #    Copy file vào container thay vì đẩy qua pipeline:
 #    PowerShell không có toán tử `<` và pipeline sẽ làm hỏng ký tự có dấu.
-docker compose --env-file $env_file -f $compose exec db psql -U eduscrib -d eduscrib -c "DROP SCHEMA IF EXISTS identity, classroom, learning, finance, subscription, platform CASCADE;"
-docker compose --env-file $env_file -f $compose exec db psql -U eduscrib -d eduscrib -c "DROP TABLE IF EXISTS public.flyway_schema_history;"
+docker compose --env-file $env_file -f $compose exec -T db psql -U eduscrib -d eduscrib -c 'DROP SCHEMA IF EXISTS identity, classroom, learning, finance, subscription, platform CASCADE;'
+docker compose --env-file $env_file -f $compose exec -T db psql -U eduscrib -d eduscrib -c 'DROP TABLE IF EXISTS public.flyway_schema_history;'
 docker cp $sql eduscrib-db-1:/tmp/restore.sql
-docker compose --env-file $env_file -f $compose exec db psql -U eduscrib -d eduscrib -v ON_ERROR_STOP=1 -f /tmp/restore.sql
-docker compose --env-file $env_file -f $compose exec db rm /tmp/restore.sql
+docker compose --env-file $env_file -f $compose exec -T db psql -U eduscrib -d eduscrib -v ON_ERROR_STOP=1 -f /tmp/restore.sql
+docker compose --env-file $env_file -f $compose exec -T db rm /tmp/restore.sql
 
 # 4. Phục hồi file upload vào volume
 docker run --rm -v eduscrib_storage:/data -v D:\HomeServer\eduscrib\backups:/in:ro alpine `
@@ -122,6 +122,12 @@ docker compose --env-file $env_file -f $compose logs --tail 50 be
 # 6. Xoá file giải nén (chứa dữ liệu cá nhân)
 Remove-Item -Recurse -Force $out
 ```
+
+
+> **Về dấu nháy trong PowerShell.** PowerShell 5.1 bóc dấu `"` khi truyền tham số cho chương
+> trình ngoài, nên `-c "DROP SCHEMA ..."` sẽ bị tách thành nhiều tham số và psql báo lỗi cú
+> pháp. Vì thế các lệnh trên dùng nháy **đơn** cho câu SQL. Đừng đổi ngược lại — đã kiểm
+> chứng trên máy này ngày 2026-10-24.
 
 Thay `<stamp>` ở bước 4 bằng đúng mốc thời gian của bản DB đã chọn ở bước 1 — DB và file upload
 lệch mốc nhau sẽ sinh ra bản ghi trỏ tới file không tồn tại.
