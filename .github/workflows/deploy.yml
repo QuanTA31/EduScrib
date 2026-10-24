@@ -1,6 +1,13 @@
-# Build the backend + web images, push them to GitHub Container Registry, then deploy to the VM over SSH.
-# Required repository secrets: VM_HOST (static IP), VM_USER (deploy), VM_SSH_KEY (private key),
-# VM_KNOWN_HOSTS (output of `ssh-keyscan -H <VM_HOST>` taken from a trusted machine; see docs/DEPLOY-GCP.md).
+# Build the backend + web images on GitHub, push them to GitHub Container Registry,
+# then deploy on the HOME MACHINE through a self-hosted runner (no SSH, no public IP).
+#
+# Cài đặt một lần (xem docs/DEPLOY-HOME.md):
+#   - Self-hosted runner trên máy nhà, nhãn: self-hosted, eduscrib
+#   - File .env thật nằm ngoài repo, mặc định D:\HomeServer\eduscrib\.env
+#     (đổi được bằng repository variable STACK_ENV_FILE)
+#   - docker network create edge   (dùng chung với cloudflared)
+#
+# Máy tắt thì job xếp hàng chờ; bật máy + runner lên là chạy tiếp.
 name: Build and deploy
 
 # Manual only: run it from the GitHub Actions tab (Run workflow) to build and deploy the selected branch.
@@ -58,47 +65,56 @@ jobs:
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    # Chạy ngay trên máy nhà. Nhãn `eduscrib` để không nhầm sang runner khác sau này.
+    runs-on: [self-hosted, eduscrib]
     permissions:
       contents: read
       packages: read
+    env:
+      # Đường dẫn file .env thật trên máy (nằm NGOÀI repo nên runner không ghi đè)
+      ENV_FILE: ${{ vars.STACK_ENV_FILE || 'D:\HomeServer\eduscrib\.env' }}
+      COMPOSE_FILE: deploy/docker-compose.yml
+    defaults:
+      run:
+        shell: powershell
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare SSH
-        env:
-          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
-          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+      - name: Check Docker and .env
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          # Host key pinned in a secret: never trust the key offered on first contact
-          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
+          docker version --format '{{.Server.Version}}'
+          if ($LASTEXITCODE -ne 0) { throw "Docker Desktop chua chay. Mo Docker Desktop roi chay lai workflow." }
+          if (-not (Test-Path -LiteralPath $env:ENV_FILE)) { throw "Khong tim thay $env:ENV_FILE" }
 
-      - name: Copy compose file and backup script
-        env:
-          VM_HOST: ${{ secrets.VM_HOST }}
-          VM_USER: ${{ secrets.VM_USER }}
+      - name: Ensure shared edge network exists
         run: |
-          scp -i ~/.ssh/id_deploy deploy/docker-compose.yml deploy/backup.sh "$VM_USER@$VM_HOST:/opt/eduscrib/"
-          ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" "chmod +x /opt/eduscrib/backup.sh"
+          docker network inspect edge *> $null
+          if ($LASTEXITCODE -ne 0) { docker network create edge }
 
-      # The short-lived GITHUB_TOKEN is sent over stdin only for this pull and removed afterwards
-      - name: Pull images and restart
+      # GITHUB_TOKEN chỉ sống trong job này; logout ngay sau khi pull xong
+      - name: Log in to GHCR
         env:
-          VM_HOST: ${{ secrets.VM_HOST }}
-          VM_USER: ${{ secrets.VM_USER }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
+        run: $env:GHCR_TOKEN | docker login ghcr.io -u $env:GHCR_USER --password-stdin
+
+      - name: Pull images
+        env:
           TAG: ${{ github.sha }}
+        run: docker compose --env-file $env:ENV_FILE -f $env:COMPOSE_FILE pull web be
+
+      - name: Restart stack
+        env:
+          TAG: ${{ github.sha }}
+        run: docker compose --env-file $env:ENV_FILE -f $env:COMPOSE_FILE up -d --remove-orphans
+
+      - name: Show status
+        env:
+          TAG: ${{ github.sha }}
+        run: docker compose --env-file $env:ENV_FILE -f $env:COMPOSE_FILE ps
+
+      - name: Clean up
+        if: always()
         run: |
-          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/id_deploy "$VM_USER@$VM_HOST" \
-            "trap 'docker logout ghcr.io' EXIT; \
-             docker login ghcr.io -u '$GHCR_USER' --password-stdin \
-             && cd /opt/eduscrib \
-             && TAG='$TAG' docker compose pull web be \
-             && TAG='$TAG' docker compose up -d --remove-orphans \
-             && docker image prune -f \
-             && docker compose ps"
+          docker image prune -f
+          docker logout ghcr.io

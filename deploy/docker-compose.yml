@@ -1,6 +1,10 @@
-# EduScrib production stack: web (Caddy + React build, HTTPS) -> be (Spring Boot) -> db (PostgreSQL).
-# Lives on the server as /opt/eduscrib/docker-compose.yml next to a .env file (template: .env.example).
-# Only `web` is reachable from the internet; `be` and `db` stay on the internal compose network.
+# EduScrib production stack: web (Caddy + React build) -> be (Spring Boot) -> db (PostgreSQL).
+# Chạy trên máy nhà (Windows + Docker Desktop), đứng sau Cloudflare Tunnel.
+# Thư mục này nằm trên máy cùng một file .env (mẫu: .env.example).
+#
+# Không service nào publish port ra internet: cloudflared ở stack `server/` gọi vào
+# `eduscrib-web:80` qua network ngoài `edge`. TLS do Cloudflare đảm nhiệm, nên Caddy
+# chạy HTTP trần ở :80 (đặt DOMAIN=:80 trong .env).
 name: eduscrib
 
 # Rotate container logs so they cannot fill the disk
@@ -16,13 +20,18 @@ services:
     restart: unless-stopped
     logging: *default-logging
     environment:
-      DOMAIN: ${DOMAIN}
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      # ":80" khi đứng sau Cloudflare Tunnel; đặt tên miền thật nếu muốn Caddy tự xin
+      # chứng chỉ Let's Encrypt (chỉ chạy được khi máy nhận được inbound 80/443).
+      DOMAIN: ${DOMAIN:-:80}
+    networks:
+      default:
+      edge:
+        # Tên cloudflared dùng để trỏ tới (http://eduscrib-web:80).
+        # Đặt alias rõ ràng để không trùng với service `web` của stack khác trên `edge`.
+        aliases:
+          - eduscrib-web
     volumes:
-      - caddy_data:/data      # Let's Encrypt certificates: keep, or issuance limits can lock you out
+      - caddy_data:/data
       - caddy_config:/config
     depends_on:
       be:
@@ -35,7 +44,7 @@ services:
     logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      # Caddy terminates TLS and forwards X-Forwarded-* headers
+      # Cloudflare -> cloudflared -> Caddy, mỗi chặng đều thêm X-Forwarded-*
       SERVER_FORWARD_HEADERS_STRATEGY: framework
       DB_URL: jdbc:postgresql://db:5432/eduscrib
       DB_USERNAME: eduscrib
@@ -86,9 +95,10 @@ services:
       POSTGRES_USER: eduscrib
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       TZ: Asia/Ho_Chi_Minh
-    # Reachable only from the VM itself (127.0.0.1), never from the internet; use an SSH tunnel to inspect data
+    # Cổng 5433 chứ không phải 5432: PostgreSQL cài sẵn trên máy đang giữ 5432 cho việc dev.
+    # Chỉ nghe trên 127.0.0.1 để mở pgAdmin/psql tại chỗ; internet không thấy.
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -96,6 +106,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+networks:
+  # Mạng nội bộ của stack: be <-> db, web -> be. Internet không với tới được.
+  default:
+  # Mạng dùng chung với cloudflared. Tạo một lần: docker network create edge
+  edge:
+    external: true
+    name: edge
 
 volumes:
   pgdata:

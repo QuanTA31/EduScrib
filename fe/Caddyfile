@@ -1,5 +1,8 @@
-# DOMAIN comes from the compose environment: a real domain (automatic Let's Encrypt HTTPS)
-# or "localhost" (Caddy's local certificate) when testing the stack on a dev machine.
+# DOMAIN comes from the compose environment:
+#   ":80"       - plain HTTP behind Cloudflare Tunnel (production on the home machine);
+#                 Cloudflare terminates TLS, so Caddy must not try to issue a certificate.
+#   a domain    - Caddy obtains Let's Encrypt HTTPS itself (needs inbound 80/443 on the host).
+#   "localhost" - Caddy's local certificate, for testing the stack on a dev machine.
 {$DOMAIN} {
 	encode zstd gzip
 
