@@ -73,7 +73,24 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Static fallback for crawlers that read the raw HTML (Bing's SEO check needs an <h1> here).
+         React replaces everything inside #root on mount; it is visually hidden so it never flashes. -->
+    <div id="root">
+      <main
+        style="position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0"
+      >
+        <h1>EduScrib — Nền tảng quản lý cho giáo viên tự do</h1>
+        <p>
+          Nền tảng quản lý all-in-one cho giáo viên, gia sư tự do: lớp học, lịch dạy, điểm danh, bài kiểm tra, bảng điểm, học liệu và học
+          phí VietQR trên một web app.
+        </p>
+        <nav>
+          <a href="/bang-gia">Bảng giá</a>
+          <a href="/register">Dùng thử miễn phí</a>
+          <a href="/login">Đăng nhập</a>
+        </nav>
+      </main>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

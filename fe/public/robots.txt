@@ -9,10 +9,9 @@ Disallow: /reset-password
 Disallow: /change-password
 Disallow: /welcome
 
-# Cổng giáo viên / học viên / quản trị — yêu cầu đăng nhập
-Disallow: /app
-Disallow: /learn
-Disallow: /admin
+# Cổng giáo viên / học viên / quản trị (/app, /learn, /admin) cố ý KHÔNG Disallow:
+# Caddy trả header "X-Robots-Tag: noindex" cho các đường dẫn này, bot phải được đọc
+# thì mới thấy noindex và gỡ URL đã lỡ index (Bing từng index /app).
 
 # URL chứa token dùng một lần — tuyệt đối không được index
 Disallow: /test/

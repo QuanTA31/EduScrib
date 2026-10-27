@@ -24,6 +24,11 @@
 	@html path / /index.html
 	header @html Cache-Control "no-cache"
 
+	# Logged-in portals: crawlable (no robots.txt Disallow) so search engines can see this header
+	# and drop URLs they already indexed — a Disallow would hide the noindex from them.
+	@private path /app /app/* /learn /learn/* /admin /admin/*
+	header @private X-Robots-Tag "noindex, nofollow"
+
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
