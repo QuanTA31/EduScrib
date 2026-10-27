@@ -17,7 +17,8 @@ paths:
 - `com.github.librepdf:openpdf` 3.x (package `org.openpdf.text`) — PDF phiếu học phí/phiếu thu/báo cáo tháng; font Be Vietnam Pro nhúng ở `src/main/resources/fonts` (OFL).
 
 ## Biến môi trường
-DB (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`), `JWT_SECRET`, admin (`ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD`), email (`MAIL_ENABLED`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`), `GOOGLE_CLIENT_ID`, tài khoản nhận tiền gói (`BILLING_*`), `APP_URL`, `STORAGE_ROOT`. Chi tiết: `docs/README.md`.
+DB (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`), `JWT_SECRET`, admin (`ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD`), email (`MAIL_ENABLED`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`), `GOOGLE_CLIENT_ID`, tài khoản nhận tiền gói (`BILLING_*`), PayOS hệ thống (`PAYOS_*`), `APP_URL`, `STORAGE_ROOT`. Chi tiết: `docs/README.md`.
+- `BILLING_*` và khoá `PAYOS_CLIENT_ID`/`PAYOS_API_KEY`/`PAYOS_CHECKSUM_KEY` chỉ là **giá trị dự phòng**: cấu hình admin nhập ở `/admin/payment-settings` (lưu DB) được ưu tiên; đọc qua `SystemPayosAccountService` / `BillingAccountService`, không đọc `properties.payos()`/`billing()` trực tiếp. `PAYOS_API_BASE_URL`, `PAYOS_WEBHOOK_BASE_URL`, `link-ttl-hours` vẫn chỉ từ env.
 
 ## Lưu ý dependency hiện tại
 - `jjwt` đang là `0.11.5` (API cũ) — nếu nâng lên `0.12.x` thì API builder/parser thay đổi.

@@ -11,6 +11,7 @@ import {
   History,
   Home,
   KeyRound,
+  Landmark,
   LayoutDashboard,
   Library,
   MessageSquare,
@@ -111,6 +112,7 @@ export const NAVIGATION = {
       items: [
         { to: '/admin/plans', label: 'Gói & giá', icon: BookOpenCheck },
         { to: '/admin/payments', label: 'Thanh toán gói', icon: Receipt },
+        { to: '/admin/payment-settings', label: 'Cài đặt thanh toán', icon: Landmark },
       ],
     },
     {

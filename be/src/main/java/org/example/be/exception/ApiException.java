@@ -8,11 +8,19 @@ import org.springframework.http.HttpStatus;
 public class ApiException extends RuntimeException {
 
     private final HttpStatus status;
+    /** Stable machine-readable code for the client (ProblemDetail property {@code code}); null when not needed. */
+    private final String code;
 
     /** Error with an HTTP status and a Vietnamese message shown to the user. */
     public ApiException(HttpStatus status, String message) {
+        this(status, message, null);
+    }
+
+    /** Error with an HTTP status, a Vietnamese message and a stable code the client can branch on. */
+    public ApiException(HttpStatus status, String message, String code) {
         super(message);
         this.status = status;
+        this.code = code;
     }
 
     /** 404 "Không tìm thấy ..." — also used for resources of other tenants. */

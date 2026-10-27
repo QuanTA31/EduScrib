@@ -102,6 +102,7 @@ Ký hiệu: **GV** = giáo viên, **HV** = học viên, **AD** = admin, `→` = 
 | `/admin/feedback` | Góp ý & lỗi | Thống kê + danh sách + modal xử lý |
 | `/admin/plans` | Gói & giá | Giá, giới hạn, tính năng |
 | `/admin/payments` | Thanh toán gói | Tab Chờ xác nhận / Tất cả |
+| `/admin/payment-settings` | Cài đặt thanh toán | PayOS hệ thống + tài khoản nhận tiền mua gói (VietQR) |
 | `/admin/cleanup` | Dọn tài khoản | Tab Không hoạt động / Yêu cầu xoá dữ liệu (NĐ 13) |
 | `/admin/audit` | Nhật ký quản trị | |
 | `/admin/security` | Bảo mật | 2FA, đổi mật khẩu |
@@ -609,7 +610,16 @@ Luồng: GV tạo link (mục 9.4) → khách mở link → nhập tên + mã �
 - [ ] Tab "Chờ xác nhận": GV, gói · chu kỳ, số tiền, nội dung CK, kỳ, thời điểm; "Xác nhận" (nhập mã GD ngân hàng tuỳ chọn) → gói GV được kích hoạt/gia hạn + thông báo; "Từ chối" (lý do GV thấy).
 - [ ] Tab "Tất cả": lọc trạng thái, tháng; "Xuất Excel" → `thanh-toan-goi.xlsx` (cột Gói = mô tả). Cột "Hình thức": PayOS (tự động) / Chuyển khoản.
 - [ ] Thanh toán dung lượng mua thêm: nhãn "Dung lượng" + mô tả "Dung lượng Thêm 5 GB · …"; Xác nhận → add-on của GV hoạt động; Từ chối → không tạo add-on.
-- [ ] "Xác minh webhook PayOS" → toast kết quả + URL webhook hệ thống (chưa cấu hình `PAYOS_*` → lỗi "Chưa cấu hình PayOS hệ thống").
+- [ ] "Xác minh webhook PayOS" → toast kết quả + URL webhook hệ thống (chưa cấu hình ở Cài đặt thanh toán hoặc env → lỗi "Chưa cấu hình PayOS hệ thống"). Nút "Cài đặt thanh toán" → `/admin/payment-settings`.
+
+### 14.5b. Cài đặt thanh toán — `/admin/payment-settings`
+- [ ] Menu "Gói & doanh thu" → "Cài đặt thanh toán". Card "PayOS hệ thống": badge nguồn (Chưa cấu hình / Đang hoạt động + "Cấu hình trong app" hoặc "Biến môi trường"), khoá chỉ hiện `••••1234`, URL webhook (nút Sao chép), số link thanh toán gói đang mở.
+- [ ] "Kết nối PayOS"/"Nhập khoá mới" → nhập 3 khoá → "Xác minh & lưu" → hộp nhập mật khẩu quản trị. Mật khẩu sai → lỗi "Mật khẩu không đúng", hộp vẫn mở (5 lần sai → khoá 15 phút như đăng nhập). Khoá sai/không có URL public → lỗi "Không xác minh được với PayOS: …", không lưu gì, cấu hình cũ vẫn chạy. Đúng (cần ngrok) → "Cấu hình trong app".
+- [ ] "Xác minh lại webhook" → toast kết quả. "Ngắt kết nối" (chỉ khi cấu hình trong app) → hộp mật khẩu nêu số link sẽ huỷ + rơi về env hoặc chỉ còn VietQR.
+- [ ] Card "Tài khoản nhận tiền mua gói": thẻ tài khoản hiện tại + chip nguồn (env trống → "Chưa có tài khoản nhận tiền"). Chọn ngân hàng (hoặc "Ngân hàng khác…" → nhập BIN 6 số + tên), STK, chủ TK (tự viết hoa khi rời ô) → QR xem trước đổi theo. BIN/STK sai → lỗi cạnh ô.
+- [ ] "Lưu tài khoản" → hộp mật khẩu (nêu số yêu cầu chuyển khoản đang chờ) → lưu → GV `/app/billing` thấy tài khoản mới và QR mới. "Dùng cấu hình môi trường" → xoá cấu hình trong app.
+- [ ] `/admin/audit` có "Kết nối PayOS hệ thống", "Ngắt PayOS hệ thống", "Đổi tài khoản nhận tiền gói", "Xoá tài khoản nhận tiền gói" — không chứa khoá hay STK đầy đủ.
+- [ ] Mobile 390px: không cuộn ngang (URL webhook xuống dòng), hộp mật khẩu là bottom sheet.
 
 ### 14.6. Dọn tài khoản — `/admin/cleanup`
 - [ ] "Chạy thử" → modal xem trước (không lưu gì): sẽ đánh dấu, chờ duyệt, sẽ xoá hẳn.
@@ -697,7 +707,7 @@ Mỗi luồng cần 2 trình duyệt/cửa sổ ẩn danh (1 GV/AD + 1 HV) để
 ---
 
 ## 18. Thanh toán PayOS (cần tài khoản PayOS thật hoặc sandbox)
-Chuẩn bị: PayOS phải gọi được webhook → chạy ngrok trỏ cổng 5173 (Vite proxy `/api`), đặt `APP_URL` = `PAYOS_WEBHOOK_BASE_URL` = URL ngrok rồi chạy lại BE. Gói qua PayOS cần thêm `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` (tài khoản hệ thống).
+Chuẩn bị: PayOS phải gọi được webhook → chạy ngrok trỏ cổng 5173 (Vite proxy `/api`), đặt `APP_URL` = `PAYOS_WEBHOOK_BASE_URL` = URL ngrok rồi chạy lại BE. Gói qua PayOS cần khoá tài khoản hệ thống: nhập ở `/admin/payment-settings` (được ưu tiên) hoặc đặt env `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`.
 - [ ] GV `/app/settings/payments` → "Thanh toán online PayOS" → nhập 3 khoá → "Kết nối" → badge "Đang hoạt động". Khoá sai → badge "chờ xác minh" + lỗi; "Xác minh lại".
 - [ ] HV `/learn/tuition`: phiếu còn nợ có nút "Thanh toán qua PayOS" (thẻ phiếu + modal) → trang PayOS → trả → về `/payment/result` → "Thanh toán thành công" → "Về trang học phí": phiếu Đã đóng (hoặc Đóng một phần), có phiếu thu; GV nhận thông báo "Đã nhận … qua PayOS".
 - [ ] Huỷ ở trang PayOS → `/payment/result?…cancel=true` → "Bạn đã huỷ thanh toán"; phiếu không đổi.

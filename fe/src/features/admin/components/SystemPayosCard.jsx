@@ -13,8 +13,8 @@ import { errorMessage } from '../../../lib/api.js'
 import { dateTime } from '../../../lib/format.js'
 
 const EMPTY_KEYS = { clientId: '', apiKey: '', checksumKey: '' }
-// Server message when PayOS rejected the new keys (the password was right, so the dialog closes and the form stays)
-const VERIFY_FAILED = 'Không xác minh được với PayOS'
+// ProblemDetail code when PayOS rejected the new keys (the password was right, so the dialog closes and the form stays)
+const VERIFY_FAILED = 'PAYOS_VERIFY_FAILED'
 
 // Source badge + chip: not configured / keys entered in the app / environment variables
 function SourceBadges({ status }) {
@@ -106,10 +106,9 @@ function SystemPayosBody({ status }) {
           form.reset(EMPTY_KEYS)
         },
         onError: (e) => {
-          const message = errorMessage(e)
-          toast.error(message)
+          toast.error(errorMessage(e))
           // Wrong keys: close the dialog and keep the form; wrong password/lockout: keep the dialog open
-          if (message.startsWith(VERIFY_FAILED)) setPendingKeys(null)
+          if (e.response?.data?.code === VERIFY_FAILED) setPendingKeys(null)
         },
       },
     )

@@ -21,10 +21,14 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    /** Maps ApiException to a ProblemDetail with its status and message. */
+    /** Maps ApiException to a ProblemDetail with its status and message (plus {@code code} when the error has one). */
     @ExceptionHandler(ApiException.class)
     public ProblemDetail handleApi(ApiException ex) {
-        return ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        if (ex.getCode() != null) {
+            problem.setProperty("code", ex.getCode());
+        }
+        return problem;
     }
 
     /** 400 with the first validation message per field in {@code fieldErrors}. */

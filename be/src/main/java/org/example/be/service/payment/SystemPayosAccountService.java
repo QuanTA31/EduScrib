@@ -15,6 +15,7 @@ import org.example.be.repository.payment.PayosCheckoutRepository;
 import org.example.be.repository.payment.SystemPayosAccountRepository;
 import org.example.be.service.audit.AuditLogService;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +44,8 @@ public class SystemPayosAccountService {
     public static final String SOURCE_DATABASE = "DATABASE";
     public static final String SOURCE_ENVIRONMENT = "ENVIRONMENT";
     public static final String SOURCE_NONE = "NONE";
+    /** ProblemDetail code when PayOS rejected the keys being connected (the password was right). */
+    public static final String PAYOS_VERIFY_FAILED = "PAYOS_VERIFY_FAILED";
 
     private final SystemPayosAccountRepository accountRepository;
     private final PayosCheckoutRepository checkoutRepository;
@@ -142,7 +145,9 @@ public class SystemPayosAccountService {
      * the same channel): every plan link of the previous source is moved to the new row and the old keys are erased at
      * once. Another channel: pending plan links of the previous source are cancelled locally, the old row keeps its
      * keys (erased by the retention job) so late webhooks/reconciliation are still recorded; (4) after commit those
-     * links are cancelled at PayOS with the old keys (best-effort). Audited without keys.
+     * links are cancelled at PayOS with the old keys (best-effort). An old row whose keys cannot be decrypted (server
+     * secret changed) has its pending plan links cancelled locally only — they could never be verified. Audited
+     * without keys.
      *
      * @throws ApiException 400 wrong password or PayOS verification failed; 423 temporarily locked; 409 when another
      *                      connection was saved at the same time
@@ -155,7 +160,7 @@ public class SystemPayosAccountService {
             gateway.confirmWebhook(credentials, webhookUrl());
         } catch (PayosException e) {
             log.info("System PayOS key verification failed: {}", e.getCode());
-            throw ApiException.badRequest("Không xác minh được với PayOS: " + e.getDesc());
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Không xác minh được với PayOS: " + e.getDesc(), PAYOS_VERIFY_FAILED);
         }
         List<Long> orphanedOrders = new ArrayList<>();
         AtomicReference<PayosGateway.Credentials> oldCredentials = new AtomicReference<>();
@@ -183,6 +188,14 @@ public class SystemPayosAccountService {
                 created = accountRepository.saveAndFlush(created);
                 Long newId = created.getId();
                 int cancelled = 0;
+                if (old != null && (previous == null || !old.getId().equals(previous.accountId()))) {
+                    // The old row's keys cannot be read: its pending links can never be verified or reconciled, so
+                    // close them locally (no PayOS call is possible without the keys)
+                    for (PayosCheckout checkout : pendingLinks(old.getId())) {
+                        checkout.setCheckoutStatus(PayosCheckout.Status.CANCELLED);
+                        cancelled++;
+                    }
+                }
                 if (sameChannel) {
                     if (old != null) {
                         eraseKeys(old, now);
@@ -198,7 +211,7 @@ public class SystemPayosAccountService {
                         checkout.setCheckoutStatus(PayosCheckout.Status.CANCELLED);
                         orphanedOrders.add(checkout.getOrderCode());
                     }
-                    cancelled = orphanedOrders.size();
+                    cancelled += orphanedOrders.size();
                 }
                 Map<String, Object> newValues = new LinkedHashMap<>();
                 newValues.put("clientIdLast4", created.getClientIdLast4());

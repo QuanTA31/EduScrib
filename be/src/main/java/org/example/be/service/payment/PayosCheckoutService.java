@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -96,7 +97,9 @@ public class PayosCheckoutService {
     /**
      * PayOS link (EduScrib's account) for the teacher's own pending plan payment; 404 when not theirs or not pending,
      * 400 when no system PayOS configuration is in effect. The new link remembers the system account it was created
-     * with (null = environment keys), so its webhook and reconciliation keep using those keys.
+     * with (null = environment keys), so its webhook and reconciliation keep using those keys. Only a link of the
+     * account in effect is reused: open links of another account (keys changed, or a stored row became unreadable) are
+     * closed and cancelled at PayOS with their own keys (best-effort) before a new link is created.
      */
     @Transactional
     public CheckoutResponse subscriptionCheckout(Long teacherId, Long paymentId) {
@@ -107,8 +110,9 @@ public class PayosCheckoutService {
         String reference = payment.transferReference();
         LongFunction<String> description = orderCode -> reference != null && reference.matches("[A-Za-z0-9]{1,9}")
                 ? reference : PayosSignature.fallbackDescription(orderCode);
-        List<PayosCheckout> open = checkoutRepository.findBySubscriptionPaymentIdAndCheckoutStatusOrderByCreatedAtDesc(
-                paymentId, PayosCheckout.Status.PENDING);
+        List<PayosCheckout> open = closeLinksOfOtherAccounts(
+                checkoutRepository.findBySubscriptionPaymentIdAndCheckoutStatusOrderByCreatedAtDesc(paymentId,
+                        PayosCheckout.Status.PENDING), config.accountId());
         PayosCheckout checkout = reuseOrCreate(open, config.credentials(), payment.amount(), description, created -> {
             created.setPurpose(PayosCheckout.Purpose.SUBSCRIPTION);
             created.setSystemAccountId(config.accountId());
@@ -117,6 +121,28 @@ public class PayosCheckoutService {
             created.setCreatedByUserId(teacherId);
         });
         return toCheckoutResponse(checkout);
+    }
+
+    /**
+     * Closes the open plan links that were not created with the system account in effect (CANCELLED while unexpired,
+     * else EXPIRED) and cancels them at PayOS with their own account's keys when still readable (best-effort); returns
+     * the links of the account in effect, which may be reused.
+     */
+    private List<PayosCheckout> closeLinksOfOtherAccounts(List<PayosCheckout> openLinks, Long activeAccountId) {
+        Instant now = Instant.now();
+        List<PayosCheckout> current = new ArrayList<>();
+        for (PayosCheckout existing : openLinks) {
+            if (Objects.equals(existing.getSystemAccountId(), activeAccountId)) {
+                current.add(existing);
+            } else if (existing.getExpiresAt().isAfter(now)) {
+                existing.setCheckoutStatus(PayosCheckout.Status.CANCELLED);
+                systemPayos.credentialsForCheckout(existing.getSystemAccountId())
+                        .ifPresent(c -> cancelQuietly(c, existing.getOrderCode(), "Đã tạo link mới"));
+            } else {
+                existing.setCheckoutStatus(PayosCheckout.Status.EXPIRED);
+            }
+        }
+        return current;
     }
 
     /**

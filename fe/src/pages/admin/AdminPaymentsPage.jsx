@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Download, Receipt, Webhook } from 'lucide-react'
+import { Download, Receipt, Settings2, Webhook } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader.jsx'
 import Button from '../../components/ui/Button.jsx'
 import Badge from '../../components/ui/Badge.jsx'
@@ -52,6 +52,9 @@ export default function AdminPaymentsPage() {
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button variant="secondary" size="sm" onClick={verifyWebhook} disabled={confirmWebhook.isPending}>
               <Webhook className="size-4" strokeWidth={1.75} /> Xác minh webhook PayOS
+            </Button>
+            <Button variant="secondary" size="sm" to="/admin/payment-settings">
+              <Settings2 className="size-4" strokeWidth={1.75} /> Cài đặt thanh toán
             </Button>
             <Button
               variant="secondary"

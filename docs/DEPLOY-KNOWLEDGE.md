@@ -99,7 +99,8 @@ Build lại / deploy lại **không mất dữ liệu**. Chỉ mất khi: `docke
 - Cron `deploy/backup.sh` lúc 03:00 (`pg_dump` + tar file upload, giữ 14 ngày).
 - Bật thêm **scheduled snapshot** của ổ đĩa trên GCP để có bản sao ngoài VM.
 - Mật khẩu `POSTGRES_PASSWORD` chỉ áp dụng lần đầu tạo DB; đổi `.env` sau đó không đổi mật khẩu thật.
-- Đổi `JWT_SECRET` làm mất khoá PayOS của giáo viên và secret 2FA của admin.
+- Đổi `JWT_SECRET` làm mất khoá PayOS của giáo viên, khoá PayOS hệ thống admin nhập ở `/admin/payment-settings` (app rơi về khoá env `PAYOS_*` nếu có) và secret 2FA của admin.
+- Khoá PayOS hệ thống và tài khoản nhận tiền mua gói có thể nhập trong app (`/admin/payment-settings`, lưu DB, ưu tiên hơn `PAYOS_*`/`BILLING_*` trong `.env`). Kết nối PayOS trong app cần `PAYOS_WEBHOOK_BASE_URL`/`APP_URL` là domain public vì khoá được xác minh trước khi lưu.
 
 ### Reset DB khi đổi baseline (bắt buộc một lần sau đợt gộp migration 2026-10-13)
 
@@ -113,7 +114,7 @@ Ngày 2026-10-13 các migration V1–V17 được gộp thành baseline mới V1
    ```
 4. Xoá tệp cũ trong volume `eduscrib_storage` (tệp mồ côi khi DB mới — metadata trong `platform.stored_files` đã mất), dùng image `postgres:16-alpine` có sẵn trên VM: `docker run --rm -v eduscrib_storage:/data --entrypoint sh postgres:16-alpine -c 'rm -rf /data/* && ls -la /data'` (tên volume kiểm bằng `docker volume ls | grep storage`). Đừng dùng `docker compose run ... be`: nó kéo image `be` từ GHCR mà VM chỉ đăng nhập GHCR trong lúc workflow chạy → `unauthorized`.
 5. Deploy image mới qua GitHub Actions (Run workflow) — Flyway chạy V1–V8 (log "Successfully applied 8 migrations"), `AdminBootstrap` tạo lại admin từ `.env`, `PlanDefaultsBootstrap` seed giá/giới hạn/tính năng 4 gói.
-6. Đăng nhập admin, đổi mật khẩu, bật lại 2FA; giáo viên (nếu có) đăng ký lại và kết nối lại PayOS.
+6. Đăng nhập admin, đổi mật khẩu, bật lại 2FA; giáo viên (nếu có) đăng ký lại và kết nối lại PayOS; admin nhập lại khoá PayOS hệ thống + tài khoản nhận tiền ở `/admin/payment-settings` (hoặc giữ trong `.env`).
 
 ## 9. Xem dữ liệu DB bằng DBeaver (SSH tunnel)
 

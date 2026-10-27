@@ -106,6 +106,7 @@ export const router = createBrowserRouter([
               { path: 'feedback', ...page(() => import('../pages/admin/AdminFeedbackPage.jsx')) },
               { path: 'plans', ...page(() => import('../pages/admin/AdminPlansPage.jsx')) },
               { path: 'payments', ...page(() => import('../pages/admin/AdminPaymentsPage.jsx')) },
+              { path: 'payment-settings', ...page(() => import('../pages/admin/AdminPaymentSettingsPage.jsx')) },
               { path: 'cleanup', ...page(() => import('../pages/admin/AdminCleanupPage.jsx')) },
               { path: 'audit', ...page(() => import('../pages/admin/AdminAuditPage.jsx')) },
               { path: 'security', ...page(() => import('../pages/admin/AdminSecurityPage.jsx')) },

@@ -55,7 +55,7 @@ be/
     ├── main/java/org/example/be/   # code, chia package theo tầng → module (mục 2.1)
     ├── main/resources/
     │   ├── application.yml, -dev, -prod, -test
-    │   ├── db/migration/        # Flyway baseline V1–V8 theo miền (2026-10-13): foundation, classroom, learning, subscription, finance, platform, views_and_triggers, seed_data — tiếp theo = V9; KHÔNG sửa migration đã chạy
+    │   ├── db/migration/        # Flyway baseline V1–V8 theo miền (2026-10-13): foundation, classroom, learning, subscription, finance, platform, views_and_triggers, seed_data; V9 system_payment_settings (PayOS hệ thống + tài khoản nhận tiền gói) — tiếp theo = V10; KHÔNG sửa migration đã chạy
     │   └── fonts/               # Be Vietnam Pro (PDF)
     └── test/java/org/example/be/   # test tích hợp (mục 2.2)
 ```
@@ -68,7 +68,7 @@ Tổ chức **tầng trước, module sau**: `<tầng>/<module>/<Tên>.java`. M�
 org/example/be/
 ├── BeApplication.java
 ├── auth/            # module xác thực, gom riêng theo tầng
-│   ├── controller/  dto/  entity/  repository/  service/
+│   ├── controller/  dto/  entity/  repository/  service/   # service/PasswordConfirmation: nhập lại mật khẩu trước thao tác nhạy cảm
 │   ├── event/       # UserSignedInEvent
 │   └── security/    # SecurityConfig, JwtService, JwtAuthenticationFilter, AuthenticatedUser, Totp, SecretCipher
 ├── controller/<module>/   # REST controller
@@ -96,8 +96,8 @@ Module (tên package con trong từng tầng; cột "Tầng" = các tầng có p
 | `material` | controller, dto, entity, repository, service | Drive tài liệu: thư mục, tag, full-text search, chia sẻ lớp/học viên, dung lượng theo gói |
 | `portal` | controller, dto, service | Cổng học viên `/api/v1/student/*`: lịch, điểm, học phí, tài liệu, báo cáo |
 | `portfolio` | controller, dto, entity, repository, service | Trang công khai giáo viên `/t/:slug`, đăng ký học (lead) |
-| `subscription` | controller, dto, service | Gói & thuê bao: chọn gói, VietQR / PayOS, admin xác nhận, gia hạn, hết hạn về Free, tính năng theo gói; `SubscriptionPaymentClosedEvent`; `PlanQuotaService` (đếm/chặn học viên, lớp, dung lượng theo gói ở mọi đường thêm mới), `StorageAddonService` (dung lượng mua thêm: danh mục, add-on của giáo viên, giá theo ngày còn lại, hết hạn/nhắc) |
-| `payment` | controller, dto, entity, repository, service | Thanh toán tự động PayOS (schema `finance`): kết nối PayOS của giáo viên (khoá mã hoá), link thanh toán học phí / gói, webhook có chữ ký, đối soát, ghi nhận tự động (`PayosGateway` → `HttpPayosGateway`, `PayosSignature`) |
+| `subscription` | controller, dto, service | Gói & thuê bao: chọn gói, VietQR / PayOS, admin xác nhận, gia hạn, hết hạn về Free, tính năng theo gói; `SubscriptionPaymentClosedEvent`; `PlanQuotaService` (đếm/chặn học viên, lớp, dung lượng theo gói ở mọi đường thêm mới), `StorageAddonService` (dung lượng mua thêm: danh mục, add-on của giáo viên, giá theo ngày còn lại, hết hạn/nhắc), `BillingAccountService` (tài khoản nhận tiền mua gói VietQR admin nhập, ưu tiên env `BILLING_*`) |
+| `payment` | controller, dto, entity, repository, service | Thanh toán tự động PayOS (schema `finance`): kết nối PayOS của giáo viên (khoá mã hoá), link thanh toán học phí / gói, webhook có chữ ký, đối soát, ghi nhận tự động (`PayosGateway` → `HttpPayosGateway`, `PayosSignature`); `SystemPayosAccountService` (PayOS hệ thống admin nhập ở app, ưu tiên env, checkout gói nhớ tài khoản tạo ra nó) |
 | `administration` | controller, dto, entity, repository, service | Admin duy nhất: người dùng, góp ý, dọn tài khoản không hoạt động, yêu cầu xoá dữ liệu, dọn dữ liệu hết hạn (03:30) |
 | `notification` | controller, dto, entity, repository, service | Thông báo in-app, email outbox (thử lại 3 lần) |
 | `dashboard` | controller, dto, service | Tổng quan + nhật ký giáo viên |
@@ -147,15 +147,15 @@ fe/
 | `src/app/` | `App.jsx`, `router.jsx` (toàn bộ route, lazy load), `guards.jsx` (chặn theo role) |
 | `src/components/layout/` | `AppShell` (khung có sidebar + thanh tải trang), `MarketingHeader`, `Footer`, `NotificationBell`, `navigation.js` |
 | `src/components/ui/` | Component dùng lại theo design system: `Button`, `Card`, `Modal`, `DataTable`, `Tabs`, `Field`, `Badge`, `Chip`, `StatCard`, `PageHeader`, `Reveal` (animation khi scroll), `InvoiceDocument`, `UsageMeter` (đã dùng / giới hạn)... Pattern UI lặp lại phải đặt ở đây |
-| `src/features/<domain>/` | Logic theo miền. `api.js` (gọi API), component riêng: `teacher/components` (modal lớp, học viên, học phí, điểm danh, bảng điểm...), `auth/components` (Google, iCal), `test-taking` (`TestRunner`, `ResultView`), `reports` (`MonthlyReportView`), `admin`, `student`, `common` (`PlanCards`, `paymentApi.js` cho trang thanh toán công khai); `teacher/components/PayosCard`, `UsagePanel`, `StorageAddonsCard`, `PlanLimitBanner` (banner vượt giới hạn gói trong `AppShell`); `admin/components/StorageAddonsSection` (danh mục dung lượng mua thêm) |
+| `src/features/<domain>/` | Logic theo miền. `api.js` (gọi API), component riêng: `teacher/components` (modal lớp, học viên, học phí, điểm danh, bảng điểm...), `auth/components` (Google, iCal), `test-taking` (`TestRunner`, `ResultView`), `reports` (`MonthlyReportView`), `admin`, `student`, `common` (`PlanCards`, `paymentApi.js` cho trang thanh toán công khai); `teacher/components/PayosCard`, `UsagePanel`, `StorageAddonsCard`, `PlanLimitBanner` (banner vượt giới hạn gói trong `AppShell`); `admin/components/StorageAddonsSection` (danh mục dung lượng mua thêm), `SystemPayosCard`, `BillingAccountCard`, `PasswordConfirmDialog` (trang Cài đặt thanh toán) |
 | `src/pages/landing/` | Landing page + `sections/` (Hero, ModuleGrid, ...) |
 | `src/pages/auth/` | Đăng nhập, đăng ký, quên/đặt lại/đổi mật khẩu, `/welcome` |
 | `src/pages/public/` | Bảng giá `/bang-gia`, trang giáo viên `/t/:slug`, làm bài bằng link, trả phiếu học phí `/pay/:token`, kết quả PayOS `/payment/result`, 404 |
 | `src/pages/teacher/` | Giáo viên: dashboard, `classes/`, `students/`, `schedule/`, `tuition/`, `tests/`, `materials/`, `reports/`, `question-bank/`, `LeadsPage`, `BillingPage`, `settings/` (`SettingsLayout` + 4 trang con hồ sơ / thu học phí / đồng bộ lịch / gói & tài khoản), `AuditLogPage` (nhật ký) |
 | `src/pages/student/` | Cổng học viên `/learn`: tổng quan, lịch, điểm, học phí, tài liệu, bài kiểm tra, báo cáo, hồ sơ, tham gia lớp |
-| `src/pages/admin/` | Admin: tổng quan, người dùng, góp ý, gói & giá, thanh toán, dọn tài khoản, nhật ký thao tác, bảo mật 2FA |
+| `src/pages/admin/` | Admin: tổng quan, người dùng, góp ý, gói & giá, thanh toán, cài đặt thanh toán (`AdminPaymentSettingsPage`), dọn tài khoản, nhật ký thao tác, bảo mật 2FA |
 | `src/pages/shared/` | Trang dùng chung nhiều role (`FeedbackPage`) |
-| `src/lib/` | `api.js` (HTTP client), `format.js` (VND, `dd/MM/yyyy HH:mm`), `labels.js`, `download.js`, `calendar.js` (lịch tháng), `auditLabels.js`, `ocr.js` (OCR dùng chung), `pdfText.js` (chữ PDF) |
+| `src/lib/` | `api.js` (HTTP client), `format.js` (VND, `dd/MM/yyyy HH:mm`), `labels.js`, `banks.js` (danh sách BIN VietQR + URL QR xem trước), `download.js`, `calendar.js` (lịch tháng), `auditLabels.js`, `ocr.js` (OCR dùng chung), `pdfText.js` (chữ PDF) |
 | `src/stores/` | `authStore.js` (trạng thái đăng nhập) |
 | `src/styles/` | `index.css` — Tailwind + design tokens |
 

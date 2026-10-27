@@ -17,20 +17,7 @@ import {
 } from '../../../features/teacher/api.js'
 import { errorMessage } from '../../../lib/api.js'
 import PayosCard from '../../../features/teacher/components/PayosCard.jsx'
-
-// Common VietQR bank BINs (napas.com.vn)
-const BANKS = [
-  ['970436', 'Vietcombank'],
-  ['970415', 'VietinBank'],
-  ['970418', 'BIDV'],
-  ['970405', 'Agribank'],
-  ['970407', 'Techcombank'],
-  ['970422', 'MB Bank'],
-  ['970416', 'ACB'],
-  ['970432', 'VPBank'],
-  ['970423', 'TPBank'],
-  ['970403', 'Sacombank'],
-]
+import { BANKS } from '../../../lib/banks.js'
 
 /** VietQR bank accounts of the teacher plus the add form. */
 function BankCard() {
