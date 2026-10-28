@@ -122,3 +122,20 @@ jobs:
         run: |
           docker image prune -f
           docker logout ghcr.io
+
+  # Bingbot tu crawl mot domain moi, it backlink voi tan suat rat thap (hang tuan),
+  # nen ket qua tren Bing cu trong khi Google da cap nhat. IndexNow day thay doi
+  # sang Bing/Yandex/Seznam/Naver ngay sau khi ban moi da len production.
+  # Khong bao gio lam hong deploy: luc nay stack da chay roi.
+  indexnow:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Ping IndexNow
+        continue-on-error: true
+        working-directory: fe
+        run: node scripts/ping-indexnow.mjs
