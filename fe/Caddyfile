@@ -3,6 +3,33 @@
 #                 Cloudflare terminates TLS, so Caddy must not try to issue a certificate.
 #   a domain    - Caddy obtains Let's Encrypt HTTPS itself (needs inbound 80/443 on the host).
 #   "localhost" - Caddy's local certificate, for testing the stack on a dev machine.
+
+# SKINSYNC demo (unrelated project, only shares this server). Plain HTTP: Cloudflare terminates TLS.
+# A host-specific site wins over the catch-all ":80" below, so EduScrib routes are untouched.
+# Static build only (hash routing #/sNN), no API.
+http://{$SKINSYNC_DOMAIN:skinsync.eduscrib.id.vn} {
+	encode zstd gzip
+	root * /srv-skinsync
+	try_files {path} /index.html
+	file_server
+
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@html path / /index.html
+	header @html Cache-Control "no-cache"
+
+	header {
+		# Demo only: keep it out of search results so it does not compete with EduScrib
+		X-Robots-Tag "noindex, nofollow"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 
